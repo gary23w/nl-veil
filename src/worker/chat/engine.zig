@@ -477,6 +477,13 @@ const RECON_QUESTION =
     "recall_hive {\"query\":\"…\"}, web_search {\"query\":\"…\"}, read_url {\"url\":\"…\"}). " ++
     "If the request needs no looking — it is self-contained, or purely conversational — reply exactly {\"probes\":[]}.";
 
+/// THE PLANNER'S VIEW OF THE CONVERSATION (planDialogBlock): the newest stored rows before this turn's ask, at most
+/// PLAN_DIALOG_ROWS of them, each clipped to PLAN_DIALOG_ROW_MAX bytes. A few exchanges are what a pointing request
+/// ("it", "that", "the post") refers to; the whole history is the drive loop's, never the planner's.
+const PLAN_DIALOG_ROWS: usize = 6;
+const PLAN_DIALOG_ROW_MAX: usize = 500;
+const PLAN_DIALOG_HEAD = "RECENT CONVERSATION (the exchanges just before this request, oldest first; when the request points back with \"it\", \"that\" or \"the post\", this is what it points at):\n";
+
 // ------------------------------------------------------------------------------------ MID-TURN COURSE CHECK
 //
 // THE PROBLEM. This turn's one evaluative faculty (the post-answer critique below) runs AFTER the user already
@@ -3736,11 +3743,23 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
         // RESUME-PREFERRED: if an UNFINISHED plan is on disk, keep working IT — never silently clobber in-progress
         // work (with its completed-subtask state) by decomposing the new message into a fresh board. This is also
         // how "continue" resumes. A message sent mid-plan still rides in the model's context for the next subtask.
+        //
+        // ...BUT ONLY FOR A MESSAGE THAT CONTINUES IT (continuesBoard). Unconditional, the resume answered every new
+        // request with the last unfinished board. Measured on a 64-turn desk chat (2026-11-21..30), where turns cut
+        // short left boards unfinished routinely: four new requests opened by
+        // re-announcing the previous turn's board; one (a one-line writing request) finished the old board instead
+        // and never did what was asked, and one (a new research request after a page audit) redid the whole audit
+        // beside the new work. A board the message does not continue is RETIRED
+        // (emptied on disk), so a later "finish" cannot bring it back either.
         const resumed = resumePlan(app, conv_dir);
         if (resumed.len > 0 and !cplan.allDone(resumed)) {
-            emitPlanMessage(app, conv_dir, resumed);
-            brief = resumeBrief(app, conv_dir); // resume under the contract this board was planned against
-            break :blk resumed;
+            if (continuesBoard(user_text)) {
+                emitPlanMessage(app, conv_dir, resumed);
+                brief = resumeBrief(app, conv_dir); // resume under the contract this board was planned against
+                break :blk resumed;
+            }
+            persistPlan(app, conv_dir, &.{});
+            emitKV(app, conv_dir, "status", "text", "set aside the unfinished plan from an earlier turn: this message is not a continuation of it");
         }
         cplan.freeTasks(gpa, resumed);
         // No unfinished plan → decompose a fresh message into a new board, but ONLY when it reads like a genuine
@@ -3757,6 +3776,10 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
             var ground: std.ArrayListUnmanaged(u8) = .empty;
             defer ground.deinit(gpa);
             ledgerBlock(gpa, &file_ledger, &ground);
+            // Rung 0, also free: the exchanges the request may point back at (planDialogBlock says why), in both modes.
+            var dialog: std.ArrayListUnmanaged(u8) = .empty;
+            defer dialog.deinit(gpa);
+            planDialog(app, conv_dir, user_text, &dialog);
             // Rung 2 is what FAST MODE gives up: the probe inference plus its tool calls, which is where
             // the latency lives. Rung 1 (the ledger block above) stays in BOTH modes — it is already in
             // hand and costs nothing, and a planner that cannot see the workdir is not "fast", just wrong.
@@ -3770,7 +3793,7 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
             const evidence = if (fast or envDisabled(environ, "NL_CHAT_RECON"))
                 null
             else
-                reconFindings(app, llm_dir, conv_dir, ctrl_cursor, think, &ctx, user_text, ground.items, tool_client, &no_ack_streak, &recon_starved);
+                reconFindings(app, llm_dir, conv_dir, ctrl_cursor, think, &ctx, user_text, dialog.items, ground.items, tool_client, &no_ack_streak, &recon_starved);
             defer if (evidence) |e| gpa.free(e);
 
             var ev: std.ArrayListUnmanaged(u8) = .empty;
@@ -3778,7 +3801,7 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
             if (ground.items.len > 0) ev.appendSlice(gpa, ground.items) catch {};
             if (evidence) |e| ev.appendSlice(gpa, e) catch {};
 
-            const fresh: []cplan.Task = if (recon_starved) &.{} else planTask(app, llm_dir, conv_dir, ctrl_cursor, think.base_url, think.key, think.model, user_text, ev.items, &brief);
+            const fresh: []cplan.Task = if (recon_starved) &.{} else planTask(app, llm_dir, conv_dir, ctrl_cursor, think.base_url, think.key, think.model, user_text, dialog.items, ev.items, &brief);
             if (fresh.len > 0) {
                 // SMALL-tier turns keep every subtask INLINE. A hive route hands a small model the hardest
                 // orchestration surface there is — observed live on a 12B: the plan said "(hive)", the drive
@@ -9639,7 +9662,7 @@ test "a starved recon or plan pass says so in the run log; an answered or failed
 /// read_url and recall_hive go out with none of its rules applied, and a remote client was shown the server's
 /// files. The cost is one client round trip per probe ahead of time-to-first-token on a planned client-mode
 /// turn, which is the price of the turn's tools being the turn's.
-fn reconFindings(app: *App, run_root: []const u8, conv_dir: []const u8, ctrl_cursor: usize, p: Provider, ctx: *tools.ToolCtx, user_text: []const u8, ground: []const u8, tool_client: bool, no_ack_streak: *u32, starved_out: *bool) ?[]u8 {
+fn reconFindings(app: *App, run_root: []const u8, conv_dir: []const u8, ctrl_cursor: usize, p: Provider, ctx: *tools.ToolCtx, user_text: []const u8, dialog: []const u8, ground: []const u8, tool_client: bool, no_ack_streak: *u32, starved_out: *bool) ?[]u8 {
     const gpa = app.gpa;
     var msgs: std.ArrayListUnmanaged(u8) = .empty;
     defer msgs.deinit(gpa);
@@ -9650,6 +9673,11 @@ fn reconFindings(app: *App, run_root: []const u8, conv_dir: []const u8, ctrl_cur
     defer uc.deinit(gpa);
     uc.appendSlice(gpa, "USER REQUEST:\n") catch return null;
     uc.appendSlice(gpa, clipBytes(user_text, 6000)) catch return null;
+    // what the request points back at (planDialogBlock): the probes are chosen against it, not against the ledger
+    if (dialog.len > 0) {
+        uc.appendSlice(gpa, "\n\n") catch return null;
+        uc.appendSlice(gpa, dialog) catch return null;
+    }
     if (ground.len > 0) {
         uc.appendSlice(gpa, "\n\n") catch return null;
         uc.appendSlice(gpa, ground) catch return null;
@@ -9817,6 +9845,115 @@ fn courseVerdict(content: []const u8) ?[]const u8 {
     return t;
 }
 
+/// THE PLANNER SAW NO CONVERSATION. The recon and plan passes get the request, the file ledger and what the probes
+/// found: never the history, the 4tope store or recall. So a request that points back was planned against the
+/// ledger alone. Measured on a 64-turn desk chat (2026-11-29): "I fixed it. check that it saved and then publish it"
+/// was planned against a document written five days earlier, because the ledger lists the oldest writes first and the
+/// draft written the turn before sat in its clipped tail. The drive loop's own request held that turn throughout.
+///
+/// This renders the newest rows of messages.jsonl's `tail` that came before the ask, oldest first. The engine's plan
+/// rows (family.PLAN_HEAD_NOTE, family.PLAN_DONE_NOTE) are passed over, since they would hand the planner the board it
+/// is about to replace, and so are system rows (engine notes). The newest user row, when it is `ask`, is this turn's
+/// own message (appended before planning) and is left out. The tail's first line may be cut mid-object: a line that
+/// does not parse is skipped. Appends nothing when no row qualifies.
+fn planDialogBlock(gpa: std.mem.Allocator, tail: []const u8, ask: []const u8, out: *std.ArrayListUnmanaged(u8)) void {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const Row = struct { user: bool, text: []const u8 };
+    var rows: std.ArrayListUnmanaged(Row) = .empty;
+    var it = std.mem.splitScalar(u8, tail, '\n');
+    while (it.next()) |ln| {
+        const t = std.mem.trim(u8, ln, " \r\t");
+        if (t.len == 0 or t[0] != '{') continue;
+        const P = struct { role: []const u8 = "", content: []const u8 = "" };
+        const p = std.json.parseFromSliceLeaky(P, arena, t, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch continue;
+        const user = std.mem.eql(u8, p.role, "user");
+        if (!user and !std.mem.eql(u8, p.role, "assistant")) continue;
+        const c = std.mem.trim(u8, p.content, " \r\n\t");
+        if (c.len == 0) continue;
+        if (std.mem.startsWith(u8, c, family.PLAN_HEAD_NOTE) or std.mem.startsWith(u8, c, family.PLAN_DONE_NOTE)) continue;
+        rows.append(arena, .{ .user = user, .text = c }) catch return;
+    }
+    if (rows.items.len > 0) {
+        const last = rows.items[rows.items.len - 1];
+        if (last.user and std.mem.eql(u8, last.text, std.mem.trim(u8, ask, " \r\n\t"))) rows.items.len -= 1;
+    }
+    if (rows.items.len == 0) return;
+    out.appendSlice(gpa, PLAN_DIALOG_HEAD) catch return;
+    for (rows.items[rows.items.len -| PLAN_DIALOG_ROWS..]) |r| {
+        out.appendSlice(gpa, if (r.user) "- user: " else "- assistant: ") catch return;
+        const clip = clipBytes(r.text, PLAN_DIALOG_ROW_MAX);
+        for (clip) |ch| out.append(gpa, if (ch == '\n' or ch == '\r') ' ' else ch) catch return;
+        if (clip.len < r.text.len) out.appendSlice(gpa, " …") catch return;
+        out.append(gpa, '\n') catch return;
+    }
+}
+
+/// planDialogBlock over the conversation's messages.jsonl, read from its tail only (the bounded positional read
+/// lastAssistantNote uses, never the whole file). Appends nothing when the file is absent or empty.
+fn planDialog(app: *App, conv_dir: []const u8, ask: []const u8, out: *std.ArrayListUnmanaged(u8)) void {
+    const gpa = app.gpa;
+    const mpath = std.fmt.allocPrint(gpa, "{s}/messages.jsonl", .{conv_dir}) catch return;
+    defer gpa.free(mpath);
+    var head_buf: [1]u8 = undefined; // readHeadTail reads a head too; only the tail is wanted
+    const tail_buf = gpa.alloc(u8, cctx.HEAD_READ_BYTES) catch return;
+    defer gpa.free(tail_buf);
+    const ht = cctx.readHeadTail(app.io, mpath, &head_buf, tail_buf) orelse return;
+    planDialogBlock(gpa, ht.tail, ask, out);
+}
+
+test "the planner sees the exchanges a pointing request points at, never the board it replaces or the ask itself" {
+    const gpa = std.testing.allocator;
+    // a long conversation's tail: its first line cut mid-object, an older post, an engine note, the draft written the
+    // turn before, the stale board and its closing note, then this turn's ask (appended before planning)
+    const tail =
+        "an older post.\",\"kind\":\"veil\",\"ts\":1}\n" ++
+        "{\"role\":\"user\",\"content\":\"write up the harbour lock bug\",\"kind\":\"user\",\"ts\":2}\n" ++
+        "{\"role\":\"assistant\",\"content\":\"Posted: drafts/2026-11-24-harbour-lock.md\",\"kind\":\"veil\",\"ts\":3}\n" ++
+        "{\"role\":\"system\",\"content\":\"Input budget reached. The turn stopped.\",\"kind\":\"engine\",\"ts\":4}\n" ++
+        "{\"role\":\"user\",\"content\":\"continue my draft about quiet hours\",\"kind\":\"user\",\"ts\":5}\n" ++
+        "{\"role\":\"assistant\",\"content\":\"Your draft is continued:\\ndrafts/2026-11-29-quiet-hours.md, 9,417 bytes.\",\"kind\":\"veil\",\"ts\":6}\n" ++
+        "{\"role\":\"assistant\",\"content\":\"Here's my plan:\\n1. [x] (inline) Read back the harbour lock post\",\"kind\":\"veil\",\"ts\":7}\n" ++
+        "{\"role\":\"assistant\",\"content\":\"Plan complete \u{2014} worked all 3 subtasks.\",\"kind\":\"veil\",\"ts\":8}\n" ++
+        "{\"role\":\"user\",\"content\":\"I fixed it. check that it saved and then post it\",\"kind\":\"user\",\"ts\":9}\n";
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    defer out.deinit(gpa);
+    planDialogBlock(gpa, tail, "I fixed it. check that it saved and then post it", &out);
+    try std.testing.expectEqualStrings(PLAN_DIALOG_HEAD ++
+        "- user: write up the harbour lock bug\n" ++
+        "- assistant: Posted: drafts/2026-11-24-harbour-lock.md\n" ++
+        "- user: continue my draft about quiet hours\n" ++
+        "- assistant: Your draft is continued: drafts/2026-11-29-quiet-hours.md, 9,417 bytes.\n", out.items);
+}
+
+test "the planner's conversation block keeps the newest rows, clips a long one, and is empty for a first ask" {
+    const gpa = std.testing.allocator;
+    var tail: std.ArrayListUnmanaged(u8) = .empty;
+    defer tail.deinit(gpa);
+    var i: usize = 0;
+    while (i < PLAN_DIALOG_ROWS + 3) : (i += 1) {
+        var lb: [96]u8 = undefined;
+        try tail.appendSlice(gpa, try std.fmt.bufPrint(&lb, "{{\"role\":\"user\",\"content\":\"ask {d}\",\"kind\":\"user\",\"ts\":{d}}}\n", .{ i, i }));
+    }
+    // an answer longer than a row may carry (a whole draft shown in the chat)
+    try tail.appendSlice(gpa, "{\"role\":\"assistant\",\"content\":\"");
+    try tail.appendNTimes(gpa, 'z', PLAN_DIALOG_ROW_MAX + 200);
+    try tail.appendSlice(gpa, "\",\"kind\":\"veil\",\"ts\":99}\n");
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    defer out.deinit(gpa);
+    planDialogBlock(gpa, tail.items, "the next ask", &out);
+    try std.testing.expectEqual(PLAN_DIALOG_ROWS, std.mem.count(u8, out.items, "\n- "));
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "- user: ask 3\n") == null); // older than the newest rows
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "- user: ask 4\n") != null);
+    try std.testing.expectEqual(PLAN_DIALOG_ROW_MAX, std.mem.count(u8, out.items, "z"));
+    try std.testing.expect(std.mem.endsWith(u8, out.items, "z …\n"));
+    // a conversation whose only row is this turn's ask has nothing before the request
+    out.clearRetainingCapacity();
+    planDialogBlock(gpa, "{\"role\":\"user\",\"content\":\"hello\",\"kind\":\"user\",\"ts\":1}\n", "hello", &out);
+    try std.testing.expectEqual(@as(usize, 0), out.items.len);
+}
+
 /// DECOMPOSITION inference: ask the model to break the request into routed subtasks. Returns owned tasks (empty =
 /// no plan needed → a normal single-step turn) and fills `out_brief` with the turn's acceptance contract (empty
 /// when the model omitted it). No tools; deterministic (low temp). Any failure → empty tasks + empty brief.
@@ -9824,7 +9961,7 @@ fn courseVerdict(content: []const u8) ?[]const u8 {
 /// `evidence` is what recon actually saw (empty when it looked at nothing). It goes in BEFORE the instruction
 /// so the decomposition is written against the real project rather than an imagined one — the whole point of
 /// the recon rung above.
-fn planTask(app: *App, run_root: []const u8, conv_dir: []const u8, ctrl_cursor: usize, base_url: []const u8, key: []const u8, model: []const u8, user_text: []const u8, evidence: []const u8, out_brief: *cplan.Brief) []cplan.Task {
+fn planTask(app: *App, run_root: []const u8, conv_dir: []const u8, ctrl_cursor: usize, base_url: []const u8, key: []const u8, model: []const u8, user_text: []const u8, dialog: []const u8, evidence: []const u8, out_brief: *cplan.Brief) []cplan.Task {
     const gpa = app.gpa;
     const empty: []cplan.Task = &.{};
     var msgs: std.ArrayListUnmanaged(u8) = .empty;
@@ -9836,6 +9973,11 @@ fn planTask(app: *App, run_root: []const u8, conv_dir: []const u8, ctrl_cursor: 
     defer uc.deinit(gpa);
     uc.appendSlice(gpa, "USER REQUEST:\n") catch return empty;
     uc.appendSlice(gpa, clipBytes(user_text, 8000)) catch return empty;
+    // outside the evidence clip below, which a ledger plus three probes can already fill
+    if (dialog.len > 0) {
+        uc.appendSlice(gpa, "\n\n") catch return empty;
+        uc.appendSlice(gpa, dialog) catch return empty;
+    }
     if (evidence.len > 0) uc.appendSlice(gpa, clipBytes(evidence, RECON_BLOCK_MAX)) catch return empty;
     uc.appendSlice(gpa, "\n\n") catch return empty;
     uc.appendSlice(gpa, PLAN_PROMPT) catch return empty;
@@ -10092,6 +10234,65 @@ fn renderBrief(gpa: std.mem.Allocator, brief: cplan.Brief, out: *std.ArrayListUn
             out.append(gpa, '\n') catch return;
         }
     }
+}
+
+/// The longest message continuesBoard reads as a go-ahead; anything longer is a request of its own.
+const BOARD_GO_MAX: usize = 48;
+
+/// DOES THIS MESSAGE CONTINUE THE UNFINISHED BOARD? Asked only while an unfinished plan.jsonl is on disk: true
+/// resumes the board under its brief; false retires it, and the message is then planned or answered on its own.
+/// The messages that met a stale board in the measured chat were short go-aheads ("finish", "cool. finish",
+/// "go for it", "send it"), corrections of what the board was about ("the other post, not that one...."), and
+/// fresh requests that never mentioned it.
+///
+/// The two mistakes do not cost the same. Retiring a board wrongly costs a fresh plan, made from the conversation
+/// (planDialogBlock). Resuming one wrongly is the bug this gate exists for: the old board runs, and the new request
+/// goes undone. So only a short message that IS a go-ahead resumes, and a negation anywhere in it never does.
+fn continuesBoard(user_text: []const u8) bool {
+    const t = std.mem.trim(u8, user_text, " \r\n\t");
+    if (continuationShaped(t)) return true; // "continue", "keep going", the auto-loop's arm note, an empty nudge
+    if (t.len > BOARD_GO_MAX) return false; // long enough to be a request of its own
+    var lb: [BOARD_GO_MAX]u8 = undefined;
+    const low = std.ascii.lowerString(&lb, t);
+    // "not that one", "no, the other post": a correction of what the board is about
+    for ([_][]const u8{ "no", "nope", "not", "don't", "dont", "stop", "instead", "wrong" }) |w| if (hasWholeWord(low, w)) return false;
+    // a bare acknowledgement is a go-ahead only as the whole message ("ok, write a summary" is a new request)
+    const bare = std.mem.trim(u8, low, " .!,?");
+    for ([_][]const u8{ "yes", "yep", "ok", "okay", "sure", "go", "next" }) |w| if (std.mem.eql(u8, bare, w)) return true;
+    for ([_][]const u8{ "finish", "go ahead", "go for it", "do it", "ship it", "send it", "post it", "publish it", "write it", "submit" }) |w| if (hasWholeWord(low, w)) return true;
+    return false;
+}
+
+/// `word` occurs in `low` with a non-alphanumeric byte (or the edge) on both sides.
+fn hasWholeWord(low: []const u8, word: []const u8) bool {
+    var from: usize = 0;
+    while (std.mem.indexOfPos(u8, low, from, word)) |at| {
+        const end = at + word.len;
+        if ((at == 0 or !std.ascii.isAlphanumeric(low[at - 1])) and (end == low.len or !std.ascii.isAlphanumeric(low[end]))) return true;
+        from = at + 1;
+    }
+    return false;
+}
+
+test "an unfinished board resumes on a go-ahead and is set aside by a new request or a correction" {
+    // go-aheads seen in a real chat
+    try std.testing.expect(continuesBoard("finish"));
+    try std.testing.expect(continuesBoard("cool. finish"));
+    try std.testing.expect(continuesBoard("go for it"));
+    try std.testing.expect(continuesBoard("continue"));
+    try std.testing.expect(continuesBoard("perfect. ship it"));
+    try std.testing.expect(continuesBoard("finish the post...."));
+    try std.testing.expect(continuesBoard("ok"));
+    // a new request, a short one, a question about the work, and corrections
+    try std.testing.expect(!continuesBoard("research three open-source note apps, pick one and write a comparison, then publish it"));
+    try std.testing.expect(!continuesBoard("ok write a short description for the tool"));
+    try std.testing.expect(!continuesBoard("show me your current draft"));
+    try std.testing.expect(!continuesBoard("the quiet hours post, not the harbour one...."));
+    try std.testing.expect(!continuesBoard("no, finish the other one"));
+    try std.testing.expect(!continuesBoard("nooo"));
+    // whole words only: "finished" is a question about the board, "notes" holds no negation
+    try std.testing.expect(!continuesBoard("is it finished?"));
+    try std.testing.expect(continuesBoard("finish the notes"));
 }
 
 /// Read the persisted plan.jsonl back into a task list (for resuming a plan across turns). Empty if absent.
