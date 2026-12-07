@@ -27,6 +27,7 @@ const watchdog = @import("watchdog.zig");
 const log = @import("log.zig");
 const assets = @import("assets.zig");
 const roles_mod = @import("roles.zig");
+const term = @import("term.zig"); // the micro-console's terminal model (parse, wrap, copy, prompt, colours)
 
 const Store = store_mod.Store;
 const Tab = store_mod.Tab;
@@ -341,6 +342,19 @@ const Ui = struct {
     con_hist_back: usize = 0, // 0 = the live draft; N = N entries back into history
     con_hist_draft: [512]u8 = undefined, // the in-progress text saved when browsing starts (Down restores it)
     con_hist_draft_len: usize = 0,
+    // The terminal's mouse selection, in visual rows/columns of its grid (valid for the tab, width and
+    // scrollback it was made over: a narrower pane, a cleared or trimmed scrollback, or another tab drops it).
+    con_sel_a: term.Pos = .{ .row = 0, .col = 0 },
+    con_sel_b: term.Pos = .{ .row = 0, .col = 0 },
+    con_sel_on: bool = false, // a selection exists (copy it with Ctrl+C or a right-click)
+    con_sel_drag: bool = false, // the left button is dragging one out
+    con_sel_tab: u8 = 0,
+    con_sel_cols: usize = 0,
+    con_sel_len: usize = 0,
+    con_cols_pub: u16 = 0, // the column count last published to the Store (re-published only on a change)
+    con_comp: ConComp = .{},
+    con_seen_len: usize = 0, // the prompt line's length + caret last frame: an edit scrolls back to the prompt
+    con_seen_cur: usize = 0,
     // Files tab view state
     file_scroll: f32 = 0,
     file_list_scroll: f32 = 0, // scroll offset (px) for the swarm Files LEFT file list
@@ -383,6 +397,26 @@ const Ui = struct {
     // One decoded transcript-image thumbnail texture, keyed by a hash of its source path. A small FIFO (see
     // msgThumb): a new image evicts + unloads the oldest slot. MAIN/GL THREAD ONLY (renderMsg's draw pass).
     const MsgThumb = struct { id: u64 = 0, tex: ?rl.Texture2D = null, w: i32 = 0, h: i32 = 0 };
+    /// Tab completion in the You shell: the line as it stood before the first Tab, the entries that matched the
+    /// word under the caret, and which one is in the line now. Repeated Tab / Shift+Tab cycle; any other edit
+    /// (the line no longer equals what the last completion produced) starts over.
+    const ConComp = struct {
+        n: usize = 0, // matches (0 = no completion in progress)
+        i: usize = 0, // the match in the line now
+        names: [64][128]u8 = undefined,
+        name_len: [64]u8 = [_]u8{0} ** 64,
+        is_dir: [64]bool = [_]bool{false} ** 64,
+        head: [512]u8 = undefined, // the line before the completed word
+        head_len: usize = 0,
+        tail: [512]u8 = undefined, // the line after the caret
+        tail_len: usize = 0,
+        dir: [256]u8 = undefined, // the directory part of the word, as typed
+        dir_len: usize = 0,
+        quote: u8 = 0, // the quote the word opened with (0 when bare)
+        shown: [1024]u8 = undefined, // the line the last completion produced
+        shown_len: usize = 0,
+    };
+
     const Field = struct {
         buf: [4096]u8 = [_]u8{0} ** 4096, // 4K: the chat composer's char budget scales up to ~4000 for large models
         len: usize = 0,
@@ -526,6 +560,7 @@ pub fn runApp(data_dir: ?[]const u8, attach: ?AttachTarget) !void {
     var threaded = std.Io.Threaded.init(gpa, .{ .environ = llm.osEnviron(), .async_limit = .limited(256), .stack_size = vthread.io_stack_size });
     defer threaded.deinit();
     const io = threaded.io();
+    ui_io = io; // the console's Tab completion lists a directory from the draw code
 
     var store = Store{};
     seedSettings(&store, gpa, io, data_dir, attach);
@@ -741,7 +776,7 @@ pub fn runApp(data_dir: ?[]const u8, attach: ?AttachTarget) !void {
         // With the narrator on, each focus move SPEAKS the control ("dyslexia mode: OFF. button") —
         // the app is operable and audible without sight or mouse.
         {
-            const tab_k = rl.isKeyPressed(.tab);
+            const tab_k = rl.isKeyPressed(.tab) and ui.focus != .con_input; // at the terminal prompt Tab completes a path
             const kshift = rl.isKeyDown(.left_shift) or rl.isKeyDown(.right_shift);
             const no_field = ui.focus == .none;
             t.kbFrame(tab_k and !kshift, tab_k and kshift, no_field and (rl.isKeyPressed(.enter) or rl.isKeyPressed(.kp_enter) or rl.isKeyPressed(.space)));
@@ -839,6 +874,17 @@ pub fn runApp(data_dir: ?[]const u8, attach: ?AttachTarget) !void {
                                 ui.snapshot_len = @min(snapshot_dest.len, ui.snapshot_path.len - 1);
                                 @memcpy(ui.snapshot_path[0..ui.snapshot_len], snapshot_dest[0..ui.snapshot_len]);
                                 ui.snapshot_path[ui.snapshot_len] = 0;
+                            } else if (std.mem.startsWith(u8, cmd, "console ")) {
+                                // run a command in the console's You shell, as Enter at its prompt would
+                                setTab(.chat);
+                                ui.con_tab = 0;
+                                store.pushChatCmd(store_mod.mkChatCmd(.console_run, "you", std.mem.trim(u8, cmd[8..], " \r\n\t")));
+                            } else if (std.mem.startsWith(u8, cmd, "contype ")) {
+                                // put text on the You prompt as if typed (the live line, its colours and caret)
+                                setTab(.chat);
+                                ui.con_tab = 0;
+                                ui.focus = .con_input;
+                                setField(&ui.con_input, cmd[8..]);
                             } else if (std.mem.startsWith(u8, cmd, "settings page ")) {
                                 const page = std.fmt.parseInt(usize, cmd[14..], 10) catch 0;
                                 ui.settings_page = @min(page, 4);
@@ -1814,6 +1860,9 @@ fn handleKeys(store: *Store) void {
                 const f = focusedField().?;
                 copyToClipboard(f.buf[rg[0]..rg[1]]);
                 markCopied();
+            } else if (ui.focus == .con_input) {
+                // the terminal owns Ctrl+C, as a terminal does: drawMicroConsole copies its selection, else stops
+                // the running command, else cancels the line being typed
             } else if (ui.conv_selected) {
                 copyConversation(store);
                 ui.conv_selected = false;
@@ -1841,7 +1890,13 @@ fn handleKeys(store: *Store) void {
         }
     }
     if (focusedField()) |f| editField(store, f);
-    if (rl.isKeyPressed(.escape)) {
+    if (rl.isKeyPressed(.escape) and ui.focus == .con_input and (ui.con_input.len > 0 or ui.con_sel_on)) {
+        // in the terminal, Escape reverts the line being typed (and drops a selection) — PSReadLine's
+        // RevertLine — and keeps the keyboard; an empty line's Escape leaves the terminal as before
+        ui.con_input.clear();
+        ui.con_sel_on = false;
+        ui.con_comp.n = 0;
+    } else if (rl.isKeyPressed(.escape)) {
         ui.focus = .none;
         ui.file_menu = false;
         ui.c_renaming = false;
@@ -2811,11 +2866,88 @@ fn conHistBrowse() void {
     }
 }
 
-/// A dual-tab micro-terminal under the swarm activity: tab "You" is a real shell prompt (persistent cwd via
-/// the cd/pwd builtins, PowerShell on Windows, Up/Down history); tab "Veil" shows (and lets the AI drive)
-/// its own shell. Output streams into the scrollback in store.console_*; `cwd` is the You shell's current
-/// directory (chat thread publishes it) drawn as the prompt line over the input field.
+// ---- the micro-console, drawn as a terminal --------------------------------------------------------------
+// Each frame the scrollback is parsed into a cell grid (term.zig) and drawn the way a terminal draws: soft-
+// wrapped at the pane's REAL column count (measured from the mono face, not guessed), coloured, and on the You
+// tab followed by the live prompt and the line being typed, caret and all, as the last line of the same flow.
+// The grid's storage is static: only the UI thread draws.
+var term_cells: [24576]term.Cell = undefined;
+var term_lines: [4096]term.Line = undefined;
+var term_rows: [400]term.Row = undefined;
+var term_copy: [32768]u8 = undefined;
+var ui_io: ?std.Io = null; // the UI thread's Io (set in main): Tab completion lists a directory
+
+const TERM_FS: i32 = 12; // the terminal's mono size, before the user's text-size setting
+
+/// The terminal's colours. A dark theme lends its own palette, so a custom dark theme restyles the terminal
+/// too; a light theme still gets a dark terminal (the default dark palette's values), as terminals are.
+const TermColors = struct { bg: t.Color, fg: t.Color, dim: t.Color, sel: t.Color, cursor: t.Color, ansi: [16]t.Color };
+
+fn termColors() TermColors {
+    if (t.isDarkPalette()) return .{
+        .bg = t.bg_dark,
+        .fg = t.fg_dim,
+        .dim = t.comment,
+        .sel = t.bg_sel,
+        .cursor = t.fg,
+        .ansi = .{ t.comment, t.red, t.green, t.yellow, t.blue, t.magenta, t.teal, t.fg_dim, t.comment, t.red, t.green, t.yellow, t.blue, t.magenta, t.cyan, t.fg },
+    };
+    const H = struct {
+        fn c(hex: u24) t.Color {
+            return .{ .r = @truncate(hex >> 16), .g = @truncate(hex >> 8), .b = @truncate(hex), .a = 255 };
+        }
+    };
+    return .{
+        .bg = H.c(0x16161e),
+        .fg = H.c(0xa9b1d6),
+        .dim = H.c(0x565f89),
+        .sel = H.c(0x283457),
+        .cursor = H.c(0xe9edfa),
+        .ansi = .{
+            H.c(0x565f89), H.c(0xf7768e), H.c(0x9ece6a), H.c(0xe0af68), H.c(0x7aa2f7), H.c(0xbb9af7), H.c(0x2ac3de), H.c(0xa9b1d6),
+            H.c(0x565f89), H.c(0xf7768e), H.c(0x9ece6a), H.c(0xe0af68), H.c(0x7aa2f7), H.c(0xbb9af7), H.c(0x7dcfff), H.c(0xe9edfa),
+        },
+    };
+}
+
+fn termFg(tc: *const TermColors, st: term.Style) t.Color {
+    if (st.fg == term.FG_DEFAULT) return if (st.bold) tc.ansi[15] else tc.fg;
+    if (st.fg == term.FG_DIM) return tc.dim;
+    return tc.ansi[st.fg - 1];
+}
+
+/// Shade the part of visual row `vr` that lies inside the cell range [a, b) (either order).
+fn termShadeRow(vr: usize, y: f32, a: term.Pos, b: term.Pos, cols: usize, x0: f32, adv: f32, line_h: f32, c: t.Color) void {
+    const lo = if (b.before(a)) b else a;
+    const hi = if (b.before(a)) a else b;
+    if (vr < lo.row or vr > hi.row) return;
+    const c0 = if (vr == lo.row) lo.col else 0;
+    const c1 = if (vr == hi.row) hi.col else cols;
+    if (c1 <= c0) return;
+    rl.drawRectangleRec(.{ .x = x0 + @as(f32, @floatFromInt(c0)) * adv, .y = y, .width = @as(f32, @floatFromInt(c1 - c0)) * adv, .height = line_h }, c);
+}
+
+/// A bare text chip in the terminal's corner ("Stop", "copy"); true on click.
+fn termChip(x: f32, y: f32, label: [:0]const u8, c: t.Color, hot_c: t.Color) bool {
+    const w: f32 = @floatFromInt(t.measure(label, 11) + 12);
+    const r = t.Rect{ .x = x - w, .y = y, .width = w, .height = 17 };
+    const hot = t.hovering(r);
+    t.text(label, @intFromFloat(r.x + 6), @intFromFloat(y + 2), 11, if (hot) hot_c else c);
+    if (hot) t.wantCursor(.pointing_hand);
+    return hot and rl.isMouseButtonPressed(.left);
+}
+
+/// A dual-tab micro-terminal under the swarm activity. Tab "You" is a prompt in the user's own shell (the one
+/// the chat thread found in their environment: PowerShell, cmd, bash, zsh, ...; persistent cwd via the cd/pwd
+/// builtins, Up/Down history, Tab completion); tab "Veil" shows the shell the AI drives. The
+/// chat thread streams each command's output into store.console_* (chat.zig); here it is laid on a grid at the
+/// pane's real width, and on the You tab the prompt and the line being typed follow as the last line of the
+/// same flow. Keys at the You prompt: Enter runs, Ctrl+C copies a selection / stops the running command /
+/// cancels the line, Ctrl+L clears, Esc reverts the line, Tab and Shift+Tab complete a path, PageUp/PageDown
+/// scroll. Mouse: drag selects, right-click copies the selection (or pastes, like a Windows console), the
+/// wheel scrolls. `cwd` is the You shell's directory (the chat thread publishes it).
 fn drawMicroConsole(store: *Store, r: t.Rect, ai: bool, scroll: []const u8, busy: bool, cwd: []const u8) void {
+    const tc = termColors();
     t.panelBordered(r, t.bg_dark, t.border);
     // ---- tab header (You = user shell, Veil = AI shell) ----
     const th: f32 = 26;
@@ -2823,149 +2955,360 @@ fn drawMicroConsole(store: *Store, r: t.Rect, ai: bool, scroll: []const u8, busy
     if (t.tab(.{ .x = r.x + 3, .y = r.y + 3, .width = tw, .height = th }, t.z("You", .{}), ui.con_tab == 0)) ui.con_tab = 0;
     if (t.tab(.{ .x = r.x + 7 + tw, .y = r.y + 3, .width = tw, .height = th }, t.z("Veil", .{}), ui.con_tab == 1)) ui.con_tab = 1;
     if (busy) t.statusDot(@intFromFloat(r.x + r.width - 14), @intFromFloat(r.y + 16), t.yellow);
+    const tab_id: u8 = if (ai) 1 else 0;
 
-    // ---- scrollback (mono, tail-anchored, viewport-culled, wheel-scrollable) ----
-    const input_h: f32 = 30;
-    const prompt_h: f32 = if (ai) 0 else 16; // the You tab reserves one row for the cwd prompt line
-    const body_y: f32 = r.y + 3 + th + 5;
-    const body_h: f32 = r.height - (body_y - r.y) - input_h - prompt_h - 10;
-    rl.beginScissorMode(@intFromFloat(r.x + 1), @intFromFloat(body_y), @intFromFloat(r.width - 2), @intFromFloat(body_h));
-    const line_h: f32 = 15;
-    const cols: usize = @intFromFloat(@max(8, (r.width - 16) / 7)); // ~7px per mono glyph at size 12
-    // Wrap the scrollback into display lines as a RING keeping the NEWEST slice.len lines, so a full 16KB
-    // store ring that wraps past the line array still shows the live tail rather than stale content.
-    var lines: [512][]const u8 = undefined;
-    var ln: usize = 0; // total wrapped lines produced; the ring keeps the newest @min(ln, lines.len)
-    var it = std.mem.splitScalar(u8, scroll, '\n');
-    while (it.next()) |raw| {
-        var seg = raw;
-        while (true) {
-            if (seg.len <= cols) {
-                lines[ln % lines.len] = seg;
-                ln += 1;
-                break;
-            }
-            lines[ln % lines.len] = seg[0..cols];
-            ln += 1;
-            seg = seg[cols..];
+    const body = t.Rect{ .x = r.x + 1, .y = r.y + th + 7, .width = r.width - 2, .height = r.height - th - 8 };
+    if (body.height < 24 or body.width < 80) return;
+    rl.drawRectangleRec(body, tc.bg);
+
+    // the Veil tab's approval gate takes the bottom of the body while a command waits on the user
+    var pending = false;
+    var pcmd: [1024]u8 = undefined;
+    var pn: usize = 0;
+    if (ai) {
+        store.lock();
+        pending = store.console_pending;
+        if (pending) {
+            pn = @min(store.console_pending_len, pcmd.len);
+            @memcpy(pcmd[0..pn], store.console_pending_cmd[0..pn]);
         }
+        store.unlock();
     }
-    const kept = @min(ln, lines.len);
-    const rows: usize = @intFromFloat(@max(1, body_h / line_h));
-    // wheel: scroll back through the kept history; 0 = follow the tail as new output streams in
-    const body = t.Rect{ .x = r.x + 1, .y = body_y, .width = r.width - 2, .height = body_h };
-    const sc = &ui.con_scroll[if (ai) 1 else 0];
-    const maxback: usize = if (kept > rows) kept - rows else 0;
-    const wheel = rl.getMouseWheelMove();
-    if (wheel != 0 and t.hovering(body)) sc.* += wheel * 3;
-    if (sc.* < 0) sc.* = 0;
-    if (sc.* > @as(f32, @floatFromInt(maxback))) sc.* = @floatFromInt(maxback);
-    const back: usize = @intFromFloat(sc.*);
-    const first_kept = ln - kept;
-    const endj = ln - back; // exclusive; back==0 means the live tail
-    const startj = if (endj - first_kept > rows) endj - rows else first_kept;
-    var yy: f32 = body_y;
-    if (ln == 0) {
-        const hint = if (ai) t.z("the veil runs shell commands here (RUN: ...)", .{}) else t.z("a real shell: cd persists, Up recalls, cls clears", .{});
-        t.textMonoClip(hint, @intFromFloat(r.x + 8), @intFromFloat(yy), 12, t.comment, @intFromFloat(r.width - 16));
+    // the You tab's shell and the home directory `~` stands for, as the chat thread found them
+    var home_b: [400]u8 = undefined;
+    store.lock();
+    const shell = store.console_shell;
+    const home_n = @min(store.console_home_len, home_b.len);
+    @memcpy(home_b[0..home_n], store.console_home[0..home_n]);
+    store.unlock();
+    const home = home_b[0..home_n];
+    const gate_h: f32 = if (pending) 78 else 0;
+    const inner = t.Rect{ .x = body.x + 7, .y = body.y + 5, .width = body.width - 16, .height = @max(1, body.height - 9 - gate_h) };
+
+    // ---- the grid: real glyph advance, real column count ----
+    const adv = @max(1.0, t.measureMonoF(t.z("MM", .{}), TERM_FS) - t.measureMonoF(t.z("M", .{}), TERM_FS));
+    const px = t.monoPx(TERM_FS);
+    const line_h = @round(px * 1.3);
+    const text_dy = @round((line_h - px) / 2);
+    const cols: usize = @max(8, @as(usize, @intFromFloat(inner.width / adv)));
+    const vis_rows: usize = @min(term_rows.len, @max(1, @as(usize, @intFromFloat(inner.height / line_h))));
+    // the shell sizes itself to this terminal: the chat thread lays PowerShell output and prompt paths out for it
+    const cols16: u16 = @intCast(@min(cols, 4000));
+    if (cols16 != ui.con_cols_pub) {
+        store.lock();
+        store.console_cols = cols16;
+        store.unlock();
+        ui.con_cols_pub = cols16;
     }
-    var li = startj;
-    while (li < endj) : (li += 1) {
-        t.textMonoClip(lines[li % lines.len], @intFromFloat(r.x + 8), @intFromFloat(yy), 12, t.fg_dim, @intFromFloat(r.width - 14));
-        yy += line_h;
+
+    // ---- parse the scrollback, then (You tab, idle) the live prompt + the line being typed ----
+    var scr = term.Screen.init(&term_cells, &term_lines);
+    if (scroll.len == 0) {
+        var hb: [256]u8 = undefined;
+        scr.feed(if (ai)
+            "\x1b[90mthe veil's shell: what the AI runs, and what it prints, shows here\x1b[39m\n"
+        else
+            term.hint(&hb, shell, cols));
+    } else scr.feed(scroll);
+    const out_lines = scr.nl; // what copy-all copies: the output, not the line being typed
+    const f = &ui.con_input;
+    f.clampCur();
+    const focused = !ai and ui.focus == .con_input;
+    var caret: ?usize = null; // the caret's cell column on the last line
+    var in_sel: ?[2]usize = null; // the typed line's own selection, in cells of the last line
+    var p0: usize = 0;
+    if (!ai and !busy) {
+        if (!scr.atLineStart()) scr.newline();
+        scr.st = .{};
+        var sb: [520]u8 = undefined;
+        var pb: [600]u8 = undefined;
+        scr.feed(term.prompt(&pb, shell, term.promptPath(&sb, shell, cwd, home, term.promptBudget(cols))));
+        p0 = scr.cursorCol();
+        var cb: [8192]u8 = undefined;
+        scr.feed(term.colorLine(&cb, shell, f.str()));
+        caret = p0 + term.cellCount(f.buf[0..f.cur]);
+        if (focused) if (f.selRange()) |rg| {
+            in_sel = .{ p0 + term.cellCount(f.buf[0..rg[0]]), p0 + term.cellCount(f.buf[0..rg[1]]) };
+        };
+    } else if (busy and !pending) {
+        caret = scr.cursorCol(); // the cursor waits where the command's output will continue
     }
-    rl.endScissorMode();
-    // hover copy: the whole scrollback as plain text (standard copy for a read-only surface)
-    if (ln > 0 and t.hovering(body)) {
-        if (copyChip(r.x + r.width - 54, body_y)) {
-            copyToClipboard(scroll);
+    const last_min = if (caret) |c| c + 1 else 0;
+    const total = term.rowCount(&scr, cols, last_min);
+
+    // ---- keys at the You prompt ----
+    const sc = &ui.con_scroll[tab_id];
+    const ctrl = rl.isKeyDown(.left_control) or rl.isKeyDown(.right_control);
+    if (ui.con_sel_on and (ui.con_sel_tab != tab_id or ui.con_sel_cols != cols or scroll.len < ui.con_sel_len)) ui.con_sel_on = false;
+    if (ctrl and rl.isKeyPressed(.c) and ui.con_sel_on) { // a selection is the copy target, on either tab
+        const nb = term.copyRange(&scr, cols, last_min, ui.con_sel_a, ui.con_sel_b, &term_copy);
+        if (nb > 0) {
+            copyToClipboard(term_copy[0..nb]);
             markCopied();
         }
+        ui.con_sel_on = false;
+    } else if (focused and ctrl and rl.isKeyPressed(.c) and f.selRange() == null) {
+        if (busy) {
+            store.pushChatCmd(store_mod.mkChatCmd(.console_cancel, "you", "")); // ^C: stop the running command
+        } else { // ^C at an idle prompt: the line stays in the scrollback, marked, and a fresh prompt follows
+            var sb: [520]u8 = undefined;
+            var pb: [600]u8 = undefined;
+            var cb: [8192]u8 = undefined;
+            store.consoleFreshLine(false);
+            store.consoleAppend(false, term.prompt(&pb, shell, term.promptPath(&sb, shell, cwd, home, term.promptBudget(cols))));
+            store.consoleAppend(false, term.colorLine(&cb, shell, f.str()));
+            store.consoleAppend(false, "\x1b[90m^C\x1b[39m\n");
+            f.clear();
+            ui.con_comp.n = 0;
+            sc.* = 0;
+        }
+    }
+    if (focused) {
+        if (ctrl and rl.isKeyPressed(.l)) { // clear the screen, as cls does
+            store.consoleClear(false);
+            ui.con_sel_on = false;
+            sc.* = 0;
+        }
+        conHistBrowse();
+        if (rl.isKeyPressed(.tab)) conComplete(f, cwd, shell, home, rl.isKeyDown(.left_shift) or rl.isKeyDown(.right_shift));
+        const enter = rl.isKeyPressed(.enter) or rl.isKeyPressed(.kp_enter);
+        if (enter and !busy) {
+            const line = f.str();
+            if (line.len > 0) conHistPush(line);
+            store.pushChatCmd(store_mod.mkChatCmd(.console_run, "you", line)); // an empty line prints a fresh prompt
+            f.clear();
+            ui.con_comp.n = 0;
+            ui.con_sel_on = false;
+            sc.* = 0;
+        }
+        // typing brings the prompt back into view, as in any terminal
+        if (f.len != ui.con_seen_len or f.cur != ui.con_seen_cur) sc.* = 0;
+        ui.con_seen_len = f.len;
+        ui.con_seen_cur = f.cur;
+        const page: f32 = @floatFromInt(@max(1, vis_rows - 1));
+        if (rl.isKeyPressed(.page_up) or rl.isKeyPressedRepeat(.page_up)) sc.* += page;
+        if (rl.isKeyPressed(.page_down) or rl.isKeyPressedRepeat(.page_down)) sc.* -= page;
     }
 
-    // ---- input row (only the You tab is user-typable; the Veil tab is driven by the AI) ----
-    const iy: f32 = r.y + r.height - input_h - 4;
-    // one fixed slot wide enough for BOTH labels, so the input doesn't shift width when Run swaps to Stop
-    const runw: f32 = @max(t.btnW(t.z("Run", .{}), input_h), t.btnW(t.z("Stop", .{}), input_h));
-    // While a command runs, a red Stop button (either tab) pushes a console_cancel so the user can kill a hang.
-    const stopb = t.Rect{ .x = r.x + r.width - runw - 4, .y = iy, .width = runw, .height = input_h };
-    if (ai) {
-        // APPROVAL GATE: a veil RUN: command is parked awaiting the user's decision — show it + Approve/Always/Deny.
-        var pending = false;
-        var pcmd: [1024]u8 = undefined;
-        var pn: usize = 0;
-        {
-            store.lock();
-            pending = store.console_pending;
-            if (pending) {
-                pn = @min(store.console_pending_len, pcmd.len);
-                @memcpy(pcmd[0..pn], store.console_pending_cmd[0..pn]);
-            }
-            store.unlock();
-        }
-        if (pending) {
-            // the command, prominent, one line above the buttons
-            t.textMono(t.z("the veil wants to run a command:", .{}), @intFromFloat(r.x + 8), @intFromFloat(iy - 34), 11, t.yellow);
-            t.textMonoClip(pcmd[0..pn], @intFromFloat(r.x + 8), @intFromFloat(iy - 18), 12, t.fg, @intFromFloat(r.width - 16));
-            const bw = (r.width - 24) / 3;
-            const ay = t.Rect{ .x = r.x + 4, .y = iy, .width = bw, .height = input_h };
-            const by = t.Rect{ .x = r.x + 12 + bw, .y = iy, .width = bw, .height = input_h };
-            const dy = t.Rect{ .x = r.x + 20 + bw * 2, .y = iy, .width = bw, .height = input_h };
-            if (t.buttonSolid(ay, t.z("Approve", .{}), t.green, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_approve, "once", ""));
-            if (t.button(by, t.z("Always", .{}), t.blue, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_approve, "always", ""));
-            if (t.button(dy, t.z("Deny", .{}), t.red, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_deny, "veil", ""));
-            return;
-        }
-        if (busy) {
-            t.textMonoClip(t.z("veil is running a command...", .{}), @intFromFloat(r.x + 8), @intFromFloat(iy + (input_h - 12) / 2), 12, t.comment, @intFromFloat(r.width - runw - 20));
-            if (t.button(stopb, t.z("Stop", .{}), t.red, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_cancel, "veil", ""));
-        } else {
-            // clipped to the panel width — the only draw in this row that lacked a bound, so the placeholder
-            // ran off the right edge of the 320px console (and past its border, since this is drawn after the
-            // scissor is popped). Matches the busy/pending siblings above.
-            t.textMonoClip(t.z("(the veil types here during a workflow)", .{}), @intFromFloat(r.x + 8), @intFromFloat(iy + (input_h - 12) / 2), 12, t.comment, @intFromFloat(r.width - 16));
-        }
-        return;
+    // ---- scrolling: 0 = follow the tail ----
+    if (t.hovering(body)) {
+        const wheel = rl.getMouseWheelMove();
+        if (wheel != 0) sc.* += wheel * 3;
     }
-    // ---- the You shell's PROMPT LINE: the cwd the next command runs in (the cd builtin maintains it) ----
-    {
-        const py = iy - prompt_h + 1;
-        t.textMono(t.z(">", .{}), @intFromFloat(r.x + 8), @intFromFloat(py), 11, t.green);
-        const px: f32 = r.x + 18;
-        const pmax = r.width - 18 - 8;
-        if (cwd.len > 0 and pmax > 30) {
-            // tail-biased clip: the DEEPEST segment is the informative part, so an overflowing path drops
-            // its head ("...ects\Garrett\nl-veil") instead of its tail like textMonoClip would
-            const char_w = @max(1, t.measureMono(t.z("M", .{}), 11));
-            const cols_p: usize = @intCast(@max(8, @divTrunc(@as(i32, @intFromFloat(pmax)), char_w)));
-            if (cwd.len <= cols_p) {
-                t.textMonoClip(cwd, @intFromFloat(px), @intFromFloat(py), 11, t.comment, @intFromFloat(pmax));
-            } else {
-                var pb: [420]u8 = undefined;
-                const keep = cols_p - 3;
-                const tail_s = cwd[cwd.len - keep ..];
-                const shown = std.fmt.bufPrint(&pb, "...{s}", .{tail_s}) catch cwd;
-                t.textMonoClip(shown, @intFromFloat(px), @intFromFloat(py), 11, t.comment, @intFromFloat(pmax));
+    const maxback: f32 = @floatFromInt(if (total > vis_rows) total - vis_rows else 0);
+    sc.* = std.math.clamp(sc.*, 0, maxback);
+    const back: usize = @intFromFloat(sc.*);
+    const first: usize = if (total > vis_rows) total - vis_rows - back else 0;
+    const n = term.rows(&scr, cols, last_min, first, term_rows[0..vis_rows]);
+
+    // ---- mouse: a click focuses the prompt; a drag selects; a right-click copies, or pastes ----
+    const over = t.hovering(inner) and ui.open_dd == .none;
+    if (over) t.wantCursor(.ibeam);
+    const mp = rl.getMousePosition();
+    const hit = term.Pos{
+        .row = first + @as(usize, @intFromFloat(std.math.clamp((mp.y - inner.y) / line_h, 0, @as(f32, @floatFromInt(@max(1, n) - 1))))),
+        .col = @intFromFloat(std.math.clamp(@round((mp.x - inner.x) / adv), 0, @as(f32, @floatFromInt(cols)))),
+    };
+    if (over and rl.isMouseButtonPressed(.left)) {
+        ui.focus = if (ai) .none else .con_input; // the Veil shell takes no typing
+        ui.con_sel_a = hit;
+        ui.con_sel_b = hit;
+        ui.con_sel_on = false;
+        ui.con_sel_drag = true;
+        ui.con_sel_tab = tab_id;
+        ui.con_sel_cols = cols;
+        ui.con_sel_len = scroll.len;
+    }
+    if (ui.con_sel_drag) {
+        if (rl.isMouseButtonDown(.left) and ui.con_sel_tab == tab_id) {
+            ui.con_sel_b = hit;
+            if (hit.row != ui.con_sel_a.row or hit.col != ui.con_sel_a.col) ui.con_sel_on = true;
+            ui.input_active = true;
+        } else ui.con_sel_drag = false;
+    }
+    if (over and rl.isMouseButtonPressed(.right)) {
+        if (ui.con_sel_on) {
+            const nb = term.copyRange(&scr, cols, last_min, ui.con_sel_a, ui.con_sel_b, &term_copy);
+            if (nb > 0) {
+                copyToClipboard(term_copy[0..nb]);
+                markCopied();
+            }
+            ui.con_sel_on = false;
+        } else if (!ai) { // the classic console paste: a multi-line clipboard flattens to one line, as in editField
+            ui.focus = .con_input;
+            _ = f.delSel();
+            for (clipboardText()) |raw| {
+                const ch: u8 = if (raw == '\n' or raw == '\t') ' ' else raw;
+                if (ch >= 32 and ch != 127) f.insert(ch);
             }
         }
     }
-    // Up/Down browse the command history while the prompt is focused — exactly like a real shell.
-    if (ui.focus == .con_input) conHistBrowse();
-    const cf = t.Rect{ .x = r.x + 4, .y = iy, .width = r.width - runw - 12, .height = input_h };
-    textField(cf, &ui.con_input, ui.focus == .con_input, "command", .con_input);
-    if (busy) {
-        // a command is running — swap Run for Stop so the user can interrupt it from here
-        if (t.button(stopb, t.z("Stop", .{}), t.red, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_cancel, "you", ""));
+
+    // ---- draw: selection shading, glyph runs, caret ----
+    rl.beginScissorMode(@intFromFloat(body.x), @intFromFloat(body.y), @intFromFloat(body.width), @intFromFloat(body.height - gate_h));
+    var run: [1024]u8 = undefined;
+    for (term_rows[0..n], 0..) |row, ri| {
+        const vr = first + ri;
+        const y = inner.y + @as(f32, @floatFromInt(ri)) * line_h;
+        if (ui.con_sel_on and ui.con_sel_tab == tab_id) termShadeRow(vr, y, ui.con_sel_a, ui.con_sel_b, cols, inner.x, adv, line_h, tc.sel);
+        if (in_sel) |is| termShadeRow(vr, y, term.lastLinePos(&scr, cols, last_min, is[0]), term.lastLinePos(&scr, cols, last_min, is[1]), cols, inner.x, adv, line_h, tc.sel);
+        const ln = scr.lines[row.line];
+        const cells = scr.cells[ln.start + row.off .. ln.start + row.off + row.len];
+        var k: usize = 0;
+        while (k < cells.len) {
+            const st = cells[k].st;
+            var w: usize = 0;
+            var blank = true;
+            var j = k;
+            while (j < cells.len and @as(u8, @bitCast(cells[j].st)) == @as(u8, @bitCast(st)) and w + 4 < run.len) : (j += 1) {
+                const g = cells[j].bytes();
+                @memcpy(run[w .. w + g.len], g);
+                w += g.len;
+                if (g[0] != ' ') blank = false;
+            }
+            if (!blank) {
+                run[w] = 0;
+                const x = inner.x + @as(f32, @floatFromInt(k)) * adv;
+                const col = termFg(&tc, st);
+                t.textStyled(run[0..w :0], x, y + text_dy, TERM_FS, col, .mono);
+                if (st.bold) t.textStyled(run[0..w :0], x + 0.6, y + text_dy, TERM_FS, col, .mono);
+            }
+            k = j;
+        }
+    }
+    if (caret) |cc| {
+        const pos = term.lastLinePos(&scr, cols, last_min, cc);
+        if (pos.row >= first and pos.row < first + n) {
+            const cr = t.Rect{ .x = inner.x + @as(f32, @floatFromInt(pos.col)) * adv, .y = inner.y + @as(f32, @floatFromInt(pos.row - first)) * line_h, .width = adv, .height = line_h };
+            if (focused and @mod(rl.getTime(), 1.0) < 0.6) {
+                rl.drawRectangleRec(cr, tc.cursor);
+                const ll = scr.lines[scr.nl - 1];
+                if (cc < ll.len) { // the glyph under the block, in the background colour
+                    const g = scr.cells[ll.start + cc].bytes();
+                    var gb: [4]u8 = undefined;
+                    @memcpy(gb[0..g.len], g);
+                    gb[g.len] = 0;
+                    t.textStyled(gb[0..g.len :0], cr.x, cr.y + text_dy, TERM_FS, tc.bg, .mono);
+                }
+            } else if (!focused) {
+                rl.drawRectangleLinesEx(cr, 1, tc.dim); // an unfocused terminal shows a hollow cursor
+            }
+        }
+    }
+    // the scrollbar, only when there is somewhere to scroll
+    if (total > vis_rows) {
+        const track_h = inner.height;
+        const thumb_h = @max(14, track_h * @as(f32, @floatFromInt(vis_rows)) / @as(f32, @floatFromInt(total)));
+        const frac = @as(f32, @floatFromInt(first)) / @as(f32, @floatFromInt(total - vis_rows));
+        rl.drawRectangleRec(.{ .x = body.x + body.width - 6, .y = inner.y + frac * (track_h - thumb_h), .width = 3, .height = thumb_h }, t.withAlpha(tc.dim, 170));
+    }
+    rl.endScissorMode();
+
+    // ---- corner chips: Stop while a command runs; copy-all while hovered ----
+    var chip_x = body.x + body.width - 8;
+    if (busy and !pending) {
+        const lbl = t.z("Stop  Ctrl+C", .{});
+        if (termChip(chip_x, body.y + 3, if (ai) t.z("Stop", .{}) else lbl, tc.ansi[1], tc.ansi[9])) {
+            store.pushChatCmd(store_mod.mkChatCmd(.console_cancel, if (ai) "veil" else "you", ""));
+        }
+        chip_x -= @as(f32, @floatFromInt(t.measure(if (ai) t.z("Stop", .{}) else lbl, 11) + 14));
+    }
+    if (scroll.len > 0 and t.hovering(body) and !ui.con_sel_drag) {
+        const copied = copyIsFresh();
+        if (termChip(chip_x, body.y + 3, if (copied) t.z("copied", .{}) else t.z("copy all", .{}), tc.dim, tc.cursor)) {
+            var whole = scr;
+            whole.nl = out_lines;
+            const nb = term.plainText(&whole, &term_copy);
+            if (nb > 0) {
+                copyToClipboard(term_copy[0..nb]);
+                markCopied();
+            }
+        }
+    }
+
+    // ---- the Veil approval gate: the command the veil wants to run, and the user's three answers ----
+    if (pending) {
+        const gy = body.y + body.height - gate_h;
+        rl.drawRectangleRec(.{ .x = body.x, .y = gy, .width = body.width, .height = 1 }, tc.dim);
+        t.textMono(t.z("the veil wants to run a command:", .{}), @intFromFloat(body.x + 8), @intFromFloat(gy + 5), 11, tc.ansi[3]);
+        t.textMonoClip(pcmd[0..pn], @intFromFloat(body.x + 8), @intFromFloat(gy + 21), 12, tc.ansi[15], @intFromFloat(body.width - 16));
+        const bh: f32 = 28;
+        const by = gy + gate_h - bh - 6;
+        const bw = (body.width - 24) / 3;
+        if (t.buttonSolid(.{ .x = body.x + 6, .y = by, .width = bw, .height = bh }, t.z("Approve", .{}), t.green, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_approve, "once", ""));
+        if (t.button(.{ .x = body.x + 12 + bw, .y = by, .width = bw, .height = bh }, t.z("Always", .{}), t.blue, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_approve, "always", ""));
+        if (t.button(.{ .x = body.x + 18 + bw * 2, .y = by, .width = bw, .height = bh }, t.z("Deny", .{}), t.red, true)) store.pushChatCmd(store_mod.mkChatCmd(.console_deny, "veil", ""));
+    }
+}
+
+/// Tab / Shift+Tab at the You prompt: complete the path under the caret against the shell's directory and
+/// cycle through every match on repeated presses, in the shell's own style (term.completionText: PowerShell's
+/// `.\` and single quotes, cmd's double quotes, the POSIX shells' backslash escapes and `/`). Windows shells
+/// match and sort ignoring case; POSIX shells match case exactly and hide dot files until the word starts `.`.
+fn conComplete(f: *Ui.Field, cwd: []const u8, shell: term.Shell, home: []const u8, backward: bool) void {
+    const cc = &ui.con_comp;
+    const io = ui_io orelse return;
+    ui.input_active = true;
+    if (cc.n > 0 and std.mem.eql(u8, f.str(), cc.shown[0..cc.shown_len])) {
+        cc.i = if (backward) (cc.i + cc.n - 1) % cc.n else (cc.i + 1) % cc.n; // the next match, same word
     } else {
-        const can = ui.con_input.len > 0;
-        const clicked = t.buttonSolid(stopb, t.z("Run", .{}), t.blue, can);
-        const enter = rl.isKeyPressed(.enter) or rl.isKeyPressed(.kp_enter);
-        if (can and (clicked or (ui.focus == .con_input and enter))) {
-            conHistPush(ui.con_input.str());
-            store.pushChatCmd(store_mod.mkChatCmd(.console_run, "you", ui.con_input.str()));
-            ui.con_input.clear();
+        cc.n = 0;
+        const line = f.str();
+        const word = term.completionWord(line, f.cur, shell);
+        var wb: [600]u8 = undefined;
+        const sd = term.splitDir(term.wordPath(&wb, shell, word), shell);
+        if (word.start > cc.head.len or line.len - f.cur > cc.tail.len or sd.dir.len > cc.dir.len) return;
+        // the directory to list: the word's own directory part (`~` is home), resolved against the shell's
+        var pb: [1024]u8 = undefined;
+        const dirp = term.completionDir(&pb, shell, cwd, sd.dir, home);
+        if (sd.dir.len > 0 and dirp.len == 0) return;
+        var d = std.Io.Dir.cwd().openDir(io, if (dirp.len == 0) "." else dirp, .{ .iterate = true }) catch return;
+        defer d.close(io);
+        var it = d.iterate();
+        while (cc.n < cc.names.len) {
+            const e = (it.next(io) catch break) orelse break;
+            if (e.name.len > cc.names[0].len or !term.prefixMatch(e.name, sd.name, shell)) continue;
+            @memcpy(cc.names[cc.n][0..e.name.len], e.name);
+            cc.name_len[cc.n] = @intCast(e.name.len);
+            cc.is_dir[cc.n] = e.kind == .directory;
+            cc.n += 1;
         }
+        if (cc.n == 0) return;
+        // insertion sort (directory order is the filesystem's, not the reader's): ignoring case on Windows,
+        // byte order in a POSIX shell, as `ls` in the C locale lists
+        var a: usize = 1;
+        while (a < cc.n) : (a += 1) {
+            var b = a;
+            while (b > 0 and nameLess(shell, cc.names[b][0..cc.name_len[b]], cc.names[b - 1][0..cc.name_len[b - 1]])) : (b -= 1) {
+                std.mem.swap([128]u8, &cc.names[b], &cc.names[b - 1]);
+                std.mem.swap(u8, &cc.name_len[b], &cc.name_len[b - 1]);
+                std.mem.swap(bool, &cc.is_dir[b], &cc.is_dir[b - 1]);
+            }
+        }
+        @memcpy(cc.head[0..word.start], line[0..word.start]);
+        cc.head_len = word.start;
+        cc.tail_len = line.len - f.cur;
+        @memcpy(cc.tail[0..cc.tail_len], line[f.cur..]);
+        @memcpy(cc.dir[0..sd.dir.len], sd.dir);
+        cc.dir_len = sd.dir.len;
+        cc.quote = word.quote;
+        cc.i = if (backward) cc.n - 1 else 0;
     }
+    var cb: [600]u8 = undefined;
+    const comp = term.completionText(&cb, shell, cc.dir[0..cc.dir_len], cc.names[cc.i][0..cc.name_len[cc.i]], cc.is_dir[cc.i], cc.quote);
+    if (cc.head_len + comp.len + cc.tail_len > cc.shown.len) return;
+    var w: usize = 0;
+    for ([_][]const u8{ cc.head[0..cc.head_len], comp, cc.tail[0..cc.tail_len] }) |part| {
+        @memcpy(cc.shown[w .. w + part.len], part);
+        w += part.len;
+    }
+    cc.shown_len = w;
+    setField(f, cc.shown[0..w]);
+    f.cur = cc.head_len + comp.len; // the caret lands after the completed word, before whatever followed it
+}
+
+fn nameLess(shell: term.Shell, a: []const u8, b: []const u8) bool {
+    return if (shell.isPosix()) std.mem.lessThan(u8, a, b) else std.ascii.lessThanIgnoreCase(a, b);
 }
 
 /// Compose the streaming display: reasoning as a `> ` blockquote, a blank line, then the answer. Matches how
@@ -5298,8 +5641,6 @@ const ChatWelcome = struct {
     intro: [4][]const u8 = undefined,
     intro_count: usize = 0,
     stacked: bool,
-    emblem_h: f32,
-    lead_gap: f32,
     cards_gap: f32,
     card_h: f32,
     content_h: f32 = 0,
@@ -5322,15 +5663,13 @@ const ChatWelcome = struct {
             .heading_size = fs,
             .heading_wrap = heading_wrap,
             .stacked = stacked,
-            .emblem_h = if (compact) 30 else 42,
-            .lead_gap = if (compact) 8 else 18,
             .cards_gap = if (compact) 10 else 22,
             .card_h = card_h,
             .cloud_label = cloud_label,
         };
         result.intro_count = wrapInto("Start with an idea, a question, or one thing you want to improve.", w, &result.intro);
         const lines: f32 = @floatFromInt(result.intro_count);
-        result.content_h = result.emblem_h + result.lead_gap + t.textH(fs) * (if (heading_wrap) @as(f32, 2) else 1) + 9 +
+        result.content_h = t.textH(fs) * (if (heading_wrap) @as(f32, 2) else 1) + 9 +
             lines * (t.textH(13) + 3) + result.cards_gap + (if (stacked) card_h * 3 + gap * 2 else card_h) +
             (if (cloud_label != null) @as(f32, 42) else 0);
         return result;
@@ -5348,8 +5687,6 @@ const ChatWelcome = struct {
     fn draw(w: ChatWelcome, view: t.Rect, store: *Store) bool {
         const cx = view.x + view.width / 2;
         var y = view.y + w.offset(view) - ui.chat_scroll;
-        t.drawMark(cx, y + w.emblem_h / 2, w.emblem_h * 0.62, false);
-        y += w.emblem_h + w.lead_gap;
         if (w.heading_wrap) {
             centerText("What would you", view, y, w.heading_size, t.fg);
             y += t.textH(w.heading_size);
@@ -6427,6 +6764,44 @@ fn drawMemText(text: []const u8, x: f32, y0: f32, size: i32, color: t.Color, max
     return @max(1, line);
 }
 
+/// Draw one paragraph word-wrapped to `maxw` pixels at `size`, breaking a word wider than the line by character.
+/// Returns the height it took. The right pane's hints use it, so they reflow as the pane is dragged narrower
+/// instead of running off its edge.
+fn textWrapped(s: []const u8, x: f32, y: f32, size: i32, color: t.Color, maxw: f32) f32 {
+    const line_h: f32 = @round(t.textH(size) + 3);
+    const w = @max(maxw, 8);
+    var yy = y;
+    var a: usize = 0;
+    while (a < s.len) {
+        while (a < s.len and s[a] == ' ') a += 1;
+        if (a >= s.len) break;
+        var fit = a; // end of the longest run of whole words from `a` that fits
+        var i = a;
+        while (i < s.len) {
+            var we = i;
+            while (we < s.len and s[we] == ' ') we += 1;
+            while (we < s.len and s[we] != ' ') we += 1;
+            if (@as(f32, @floatFromInt(t.measure(t.zs(s[a..we]), size))) > w) break;
+            fit = we;
+            i = we;
+        }
+        if (fit == a) { // a single word wider than the line: as many characters as fit, at least one glyph
+            fit = a + 1;
+            while (fit < s.len and (s[fit] & 0xC0) == 0x80) fit += 1;
+            while (fit < s.len and s[fit] != ' ') {
+                var nx = fit + 1;
+                while (nx < s.len and (s[nx] & 0xC0) == 0x80) nx += 1;
+                if (@as(f32, @floatFromInt(t.measure(t.zs(s[a..nx]), size))) > w) break;
+                fit = nx;
+            }
+        }
+        t.text(t.zs(s[a..fit]), @intFromFloat(x), @intFromFloat(yy), size, color);
+        yy += line_h;
+        a = fit;
+    }
+    return yy - y;
+}
+
 /// The Memory tab: the durable facts the chat AI keeps for the user (keys, logins, preferences). Each is a card
 /// showing its category chip + the stored text (fully wrapped so a long key is readable) + an × to forget it.
 /// The AI writes these via REMEMBER: (stored to neuron-db + memories.jsonl); this is the human-facing view.
@@ -6444,15 +6819,13 @@ fn drawChatMemory(store: *Store, r: t.Rect) void {
         @memcpy(props[0..np], store.chat_props[0..np]);
     }
     var yy0: f32 = r.y + 40;
-    t.textClip("keys, logins & preferences the veil keeps for you", @intFromFloat(r.x + 12), @intFromFloat(yy0), 11, t.comment, @intFromFloat(r.width - 20));
-    yy0 += 15;
-    t.textClip(t.z("{d} saved  -  private to this machine", .{n}), @intFromFloat(r.x + 12), @intFromFloat(yy0), 11, t.comment, @intFromFloat(r.width - 20));
-    yy0 += 22;
+    const hw = r.width - 24;
+    yy0 += textWrapped("keys, logins & preferences the veil keeps for you", r.x + 12, yy0, 11, t.comment, hw);
+    yy0 += textWrapped(t.z("{d} saved  -  private to this machine", .{n}), r.x + 12, yy0, 11, t.comment, hw);
+    yy0 += 8;
     if (n == 0 and np == 0) {
-        t.text(t.z("nothing saved yet", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy0 + 6), 12, t.fg_dim);
-        t.textClip("tell the veil something to keep -", @intFromFloat(r.x + 12), @intFromFloat(yy0 + 30), 11, t.comment, @intFromFloat(r.width - 20));
-        t.textClip("\"my openai key is sk-...\", a login,", @intFromFloat(r.x + 12), @intFromFloat(yy0 + 46), 11, t.comment, @intFromFloat(r.width - 20));
-        t.textClip("or a preference - and it lands here.", @intFromFloat(r.x + 12), @intFromFloat(yy0 + 62), 11, t.comment, @intFromFloat(r.width - 20));
+        const hy = yy0 + 6 + textWrapped("nothing saved yet", r.x + 12, yy0 + 6, 12, t.fg_dim, hw) + 8;
+        _ = textWrapped("tell the veil something to keep - \"my openai key is sk-...\", a login, or a preference - and it lands here.", r.x + 12, hy, 11, t.comment, hw);
         return;
     }
     const view = t.Rect{ .x = r.x + 1, .y = yy0, .width = r.width - 2, .height = r.y + r.height - yy0 - 6 };
@@ -6473,7 +6846,7 @@ fn drawChatMemory(store: *Store, r: t.Rect) void {
     if (ui.mem_scroll < 0) ui.mem_scroll = 0;
     if (ui.mem_scroll > max_scroll) ui.mem_scroll = max_scroll;
 
-    rl.beginScissorMode(@intFromFloat(view.x), @intFromFloat(view.y), @intFromFloat(view.width), @intFromFloat(view.height));
+    rl.beginScissorMode(@intFromFloat(view.x), @intFromFloat(view.y), @intFromFloat(view.width), @intFromFloat(@max(0, view.height)));
     defer rl.endScissorMode();
     var forget_idx: ?usize = null; // capture a delete click; act after the draw loop (don't mutate mid-draw)
     var accept_idx: ?usize = null; // proposal keep/drop clicks — same act-after-draw discipline
@@ -6549,12 +6922,11 @@ fn fmtElapsed(secs: i64) [:0]const u8 {
 fn drawChatTasks(store: *Store, r: t.Rect, tasks: []const store_mod.TaskRow) void {
     var yy: f32 = r.y + 40;
     if (tasks.len == 0) {
-        t.text(t.z("no tasks running", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 6), 13, t.comment);
-        t.text(t.z("a task is a program the veil started", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 28), 11, t.comment);
-        t.text(t.z("on this machine and is waiting on:", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 44), 11, t.comment);
-        t.text(t.z("a poll, a build, a script, a fetch.", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 60), 11, t.comment);
-        t.text(t.z("each shows here with its time and", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 84), 11, t.comment);
-        t.text(t.z("a Cancel; the chat stays yours.", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 100), 11, t.comment);
+        const hw = r.width - 24;
+        yy += 6;
+        yy += textWrapped("no tasks running", r.x + 12, yy, 13, t.comment, hw) + 8;
+        yy += textWrapped("a task is a program the veil started on this machine and is waiting on: a poll, a build, a script, a fetch.", r.x + 12, yy, 11, t.comment, hw) + 8;
+        _ = textWrapped("each shows here with its time and a Cancel; the chat stays yours.", r.x + 12, yy, 11, t.comment, hw);
         return;
     }
     for (tasks) |*task| {
@@ -6595,6 +6967,14 @@ fn drawChatRight(store: *Store, r: t.Rect, casts: []const store_mod.CastRow, tai
     if (t.tab(.{ .x = tx, .y = r.y + 7, .width = tw[1], .height = 24 }, tl_tasks, ui.right_tab == .tasks)) ui.right_tab = .tasks;
     tx += tw[1] + 6;
     if (t.tab(.{ .x = tx, .y = r.y + 7, .width = tw[2], .height = 24 }, tl_mem, ui.right_tab == .memory)) ui.right_tab = .memory;
+    // Everything under the tab strip stays inside the panel. Dragging the console taller, or the centre wider,
+    // shrinks this pane, and a hint or a card past its edge drew over the console and kept its clicks there.
+    // The Memory list and the hive console narrow this clip to their own viewports.
+    const body = t.Rect{ .x = r.x + 1, .y = r.y + 32, .width = @max(0, r.width - 2), .height = @max(0, r.height - 33) };
+    rl.beginScissorMode(@intFromFloat(body.x), @intFromFloat(body.y), @intFromFloat(body.width), @intFromFloat(body.height));
+    defer rl.endScissorMode();
+    t.setInteractionClip(body);
+    defer t.setInteractionClip(null);
     if (ui.right_tab == .memory) {
         drawChatMemory(store, r);
         return;
@@ -6641,14 +7021,14 @@ fn drawChatRight(store: *Store, r: t.Rect, casts: []const store_mod.CastRow, tai
 
     if (casts.len == 0) {
         if (plan.len == 0) {
-            // each line is cut at the pane's edge: in a wide (mono) face they do not all fit a narrow pane
-            const lw: i32 = @intFromFloat(@max(r.width - 24, 1));
-            t.textClip("no casts yet", @intFromFloat(r.x + 12), @intFromFloat(yy + 6), 13, t.comment, lw);
-            t.textClip("when a message needs real work", @intFromFloat(r.x + 12), @intFromFloat(yy + 28), 11, t.comment, lw);
-            t.textClip("- research, current facts, web", @intFromFloat(r.x + 12), @intFromFloat(yy + 44), 11, t.comment, lw);
-            t.textClip("- building or fixing code", @intFromFloat(r.x + 12), @intFromFloat(yy + 60), 11, t.comment, lw);
-            t.textClip("the veil casts the hive and its", @intFromFloat(r.x + 12), @intFromFloat(yy + 84), 11, t.comment, lw);
-            t.textClip("live progress appears here.", @intFromFloat(r.x + 12), @intFromFloat(yy + 100), 11, t.comment, lw);
+            // wrapped to the pane: in a narrow pane, or a wide (mono) face, the hint reflows instead of running off
+            const hw = r.width - 24;
+            var hy = yy + 6;
+            hy += textWrapped("no casts yet", r.x + 12, hy, 13, t.comment, hw) + 8;
+            hy += textWrapped("when a message needs real work", r.x + 12, hy, 11, t.comment, hw);
+            hy += textWrapped("- research, current facts, web", r.x + 12, hy, 11, t.comment, hw);
+            hy += textWrapped("- building or fixing code", r.x + 12, hy, 11, t.comment, hw) + 8;
+            _ = textWrapped("the veil casts the hive and its live progress appears here.", r.x + 12, hy, 11, t.comment, hw);
         } else {
             t.text(t.z("no casts yet", .{}), @intFromFloat(r.x + 12), @intFromFloat(yy + 6), 11, t.comment);
         }
@@ -6742,7 +7122,7 @@ fn drawChatRight(store: *Store, r: t.Rect, casts: []const store_mod.CastRow, tai
         markCopied();
     }
     yy += 28;
-    rl.beginScissorMode(@intFromFloat(r.x + 1), @intFromFloat(yy), @intFromFloat(r.width - 2), @intFromFloat(r.y + r.height - yy - 4));
+    rl.beginScissorMode(@intFromFloat(r.x + 1), @intFromFloat(yy), @intFromFloat(r.width - 2), @intFromFloat(@max(0, r.y + r.height - yy - 4)));
     defer rl.endScissorMode();
     if (tail.len == 0) {
         // the "while it loads" state — a cold local model can take a minute before the first event

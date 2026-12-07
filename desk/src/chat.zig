@@ -23,6 +23,7 @@ const catalog = @import("catalog.zig");
 const log = @import("log.zig");
 const neurondb = @import("neuron.zig");
 const mdutil = @import("mdutil.zig");
+const term = @import("term.zig"); // the micro-console's terminal rules: prompt echo, PowerShell colours, format width
 
 const Store = store_mod.Store;
 
@@ -671,6 +672,87 @@ fn consoleEnviron(gpa: std.mem.Allocator, ai: bool) !std.process.Environ.Map {
     return env;
 }
 
+/// The You tab's shell, as the user's environment names it: what runs a command typed there, and what decides
+/// its prompt, the colours of the typed line and Tab completion (term.Shell).
+const ShellChoice = struct {
+    kind: term.Shell = term.default_shell,
+    path: [512]u8 = undefined, // the program to run ("" = the bare name, found on PATH)
+    path_len: usize = 0,
+    home: [400]u8 = undefined, // where `~` points
+    home_len: usize = 0,
+
+    fn pathStr(c: *const ShellChoice) []const u8 {
+        return c.path[0..c.path_len];
+    }
+    fn homeStr(c: *const ShellChoice) []const u8 {
+        return c.home[0..c.home_len];
+    }
+    fn setPath(c: *ShellChoice, p: []const u8) void {
+        c.path_len = @min(p.len, c.path.len);
+        @memcpy(c.path[0..c.path_len], p[0..c.path_len]);
+    }
+};
+
+/// Find the user's shell in `env`:
+/// - Windows: Windows PowerShell where Windows keeps it (%SystemRoot%\System32\WindowsPowerShell\v1.0), else
+///   PowerShell 7 (pwsh.exe on PATH, or its default install folder), else cmd (%ComSpec%). Windows PowerShell
+///   comes first because every Windows has it and the PowerShell carrier was measured against it.
+/// - macOS and Linux: the login shell $SHELL names (zsh on a current Mac, bash on most Linux), when it is an
+///   absolute path to a file that exists; else /bin/sh. Whatever it names runs commands with `-c`.
+/// `home` is where `~` points: USERPROFILE on Windows, HOME elsewhere.
+fn detectShell(io: Io, env: *const std.process.Environ.Map) ShellChoice {
+    var c: ShellChoice = .{};
+    const home = (if (builtin.os.tag == .windows) env.get("USERPROFILE") else env.get("HOME")) orelse "";
+    c.home_len = @min(home.len, c.home.len);
+    @memcpy(c.home[0..c.home_len], home[0..c.home_len]);
+    const exists = struct {
+        fn f(fio: Io, p: []const u8) bool {
+            if (p.len == 0) return false;
+            _ = Io.Dir.cwd().statFile(fio, p, .{}) catch return false;
+            return true;
+        }
+    }.f;
+    var pb: [512]u8 = undefined;
+    if (builtin.os.tag == .windows) {
+        const root = env.get("SystemRoot") orelse env.get("windir") orelse "C:\\Windows";
+        if (std.fmt.bufPrint(&pb, "{s}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", .{root})) |p| {
+            if (exists(io, p)) {
+                c.kind = .powershell;
+                c.setPath(p);
+                return c;
+            }
+        } else |_| {}
+        var it = std.mem.tokenizeScalar(u8, env.get("PATH") orelse env.get("Path") orelse "", ';');
+        while (it.next()) |dir| {
+            const p = std.fmt.bufPrint(&pb, "{s}\\pwsh.exe", .{std.mem.trimEnd(u8, dir, "\\")}) catch continue;
+            if (exists(io, p)) {
+                c.kind = .pwsh;
+                c.setPath(p);
+                return c;
+            }
+        }
+        if (std.fmt.bufPrint(&pb, "{s}\\PowerShell\\7\\pwsh.exe", .{env.get("ProgramFiles") orelse "C:\\Program Files"})) |p| {
+            if (exists(io, p)) {
+                c.kind = .pwsh;
+                c.setPath(p);
+                return c;
+            }
+        } else |_| {}
+        c.kind = .cmd;
+        c.setPath(env.get("ComSpec") orelse "cmd.exe");
+        return c;
+    }
+    const sh = env.get("SHELL") orelse "";
+    if (sh.len > 0 and sh[0] == '/' and exists(io, sh)) {
+        c.kind = term.Shell.fromPath(sh);
+        c.setPath(sh);
+        return c;
+    }
+    c.kind = .sh;
+    c.setPath("/bin/sh");
+    return c;
+}
+
 /// git's report that it could not ask for a credential is real but jargon, and a You command that ran out its
 /// deadline with an askpass dialog waiting off-screen says nothing at all. Both doors get told which it was and
 /// what to do instead — a model retrying `git push` until the arc stalls wastes exactly what the user waiting on
@@ -706,12 +788,16 @@ fn consoleCredentialNote(ai: bool, timed_out: bool, out: []const u8, err: []cons
 const ConsoleProc = struct {
     child: std.process.Child,
     ai: bool,
+    ps: bool = false, // it rode the PowerShell carrier (.ps1); else the batch one (.cmd) or, off Windows, none
     started_s: i64,
     deadline_s: i64, // wall-clock time to force-kill (the hang guard)
     base: [320]u8 = undefined, // sink path stem; "<base>.out" + "<base>.err" hold stdout/stderr
     base_len: usize = 0,
     cmd: [1024]u8 = undefined, // the command text (for the [console] fold + the timeout message)
     cmd_len: usize = 0,
+    // how far each sink has been copied into the scrollback: output streams in while the command runs
+    out_off: u64 = 0,
+    err_off: u64 = 0,
 
     fn baseStr(p: *const ConsoleProc) []const u8 {
         return p.base[0..p.base_len];
@@ -913,6 +999,7 @@ pub const Chat = struct {
     // is announced (setBuildDir) so the console follows the build again. 0 = follow build_dir / the app cwd.
     console_cwd: [400]u8 = undefined,
     console_cwd_len: usize = 0,
+    you_shell: ?ShellChoice = null, // the You tab's shell, found on first use (youShell)
     reflect_draft: [12288]u8 = undefined, // the current draft being iteratively self-critiqued
     reflect_draft_len: usize = 0,
     reflect_pass: u8 = 0, // how many self-check iterations have run for this answer (bounded by REFLECT_MAX_PASSES)
@@ -1148,6 +1235,7 @@ pub const Chat = struct {
             self.ensurePatUsable(dd0, sideDir(dd0, &sb0));
         }
         self.refreshProposals(dd0); // and any judge proposals still awaiting review
+        _ = self.youShell(); // the You tab's prompt shows the user's own shell from the first frame
         self.fetchOllamaModels();
 
         var tick: u32 = 0;
@@ -3418,6 +3506,38 @@ pub const Chat = struct {
         return buf[0..n];
     }
 
+    /// The You tab's shell, found once from the user's environment (detectShell; a test's seeded environment when
+    /// it set one) and published to the Store, where the UI reads it for the prompt, colours and completion.
+    fn youShell(self: *Chat) *const ShellChoice {
+        if (self.you_shell == null) {
+            var owned: ?std.process.Environ.Map = null;
+            defer if (owned) |*e| e.deinit();
+            const env: ?*const std.process.Environ.Map = if (builtin.is_test and test_console_environ != null)
+                test_console_environ.?
+            else blk: {
+                owned = std.process.Environ.createMap(llm.osEnviron(), self.gpa) catch null;
+                break :blk if (owned) |*e| e else null;
+            };
+            if (env) |e| {
+                self.you_shell = detectShell(self.io, e);
+            } else { // the environment could not be read: the shell every machine of this kind has
+                var d: ShellChoice = .{};
+                d.setPath(if (builtin.os.tag == .windows) "powershell" else "/bin/sh");
+                self.you_shell = d;
+            }
+            const sc = &self.you_shell.?;
+            self.store.consoleSetShell(sc.kind, sc.homeStr());
+            log.info("console: the You tab runs {s} ({s})", .{ sc.kind.label(), sc.pathStr() });
+        }
+        return &self.you_shell.?;
+    }
+
+    /// The shell the Veil tab's commands run in: the cmd batch carrier on Windows, `sh -c` elsewhere (its
+    /// system prompt teaches those dialects, so it does not follow the user's own shell).
+    fn aiShell() term.Shell {
+        return if (builtin.os.tag == .windows) .cmd else .sh;
+    }
+
     /// Publish the You shell's effective cwd to the Store — the console UI renders it as the prompt line.
     fn publishConsoleCwd(self: *Chat) void {
         var b: [400]u8 = undefined;
@@ -3430,21 +3550,39 @@ pub const Chat = struct {
         self.store.consoleAppend(false, "\n");
     }
 
-    /// Echo "{dir}> {cmd}" into the scrollback the way a real terminal echoes its prompt + command. Only the
-    /// LAST path segment is shown (the pane is ~40 mono columns; the full path lives in the prompt line the
-    /// UI draws over the input field). The Veil tab shows its build dir's segment the same way.
+    /// Leave the prompt + command in the scrollback the way a real terminal does after Enter, in the style of the
+    /// shell that runs it: the You tab's is the user's own (`PS C:\…\work> dir` coloured like PSReadLine, or
+    /// `~/src $ ls`, `~/src % ls`), the Veil tab's is cmd's (`C:\…\work>dir`, its commands run as batch) on
+    /// Windows and sh's elsewhere. The path is shortened by the same rule, to the same budget, as the live prompt
+    /// the UI draws (term.promptPath / promptBudget), so the echo and the line being typed always look alike. It
+    /// starts on a fresh line, never glued to output that lacked a newline.
     fn echoPrompt(self: *Chat, ai: bool, cmd: []const u8) void {
         var eb: [400]u8 = undefined;
-        const eff = if (ai)
-            (if (self.build_dir_len > 0) self.build_dir[0..self.build_dir_len] else "")
-        else
-            self.consoleEffCwd(&eb);
-        self.store.consoleAppend(ai, "\n");
-        const seg = lastPathSegment(eff);
-        if (seg.len > 0) self.store.consoleAppend(ai, seg);
-        self.store.consoleAppend(ai, "> ");
-        self.store.consoleAppend(ai, cmd);
-        self.store.consoleAppend(ai, "\n");
+        const eff = if (ai) self.consoleAiCwd(&eb) else self.consoleEffCwd(&eb);
+        self.store.lock();
+        const cols: usize = if (self.store.console_cols > 0) self.store.console_cols else 80;
+        self.store.unlock();
+        const sc = self.youShell();
+        const shell = if (ai) aiShell() else sc.kind;
+        var sb: [520]u8 = undefined;
+        const short = term.promptPath(&sb, shell, eff, sc.homeStr(), term.promptBudget(cols));
+        var lb: [9216]u8 = undefined;
+        self.store.consoleFreshLine(ai);
+        self.store.consoleAppend(ai, term.echoLine(&lb, shell, short, cmd));
+    }
+
+    /// Where a Veil (AI door) command runs: the chat's build workdir, else the app's own cwd — the same
+    /// directory consoleStart hands the child.
+    fn consoleAiCwd(self: *Chat, buf: []u8) []const u8 {
+        if (self.build_dir_len > 0) {
+            const n = @min(self.build_dir_len, buf.len);
+            @memcpy(buf[0..n], self.build_dir[0..n]);
+            return buf[0..n];
+        }
+        var d = Io.Dir.cwd().openDir(self.io, ".", .{}) catch return "";
+        defer d.close(self.io);
+        const n = d.realPath(self.io, buf) catch return "";
+        return buf[0..n];
     }
 
     /// The You tab's shell BUILTINS — cd / pwd / cls / clear resolve in-process (no spawn, instant), exactly
@@ -3497,6 +3635,15 @@ pub const Chat = struct {
         if (arg.len == 0) {
             self.consoleLine(if (eff.len > 0) eff else "(unknown)");
             return;
+        }
+        // `~` is home, as PowerShell and the POSIX shells read it (alone, or before a separator)
+        var home_buf: [800]u8 = undefined;
+        const home = self.youShell().homeStr();
+        if (arg[0] == '~' and home.len > 0 and (arg.len == 1 or arg[1] == '/' or arg[1] == '\\')) {
+            arg = std.fmt.bufPrint(&home_buf, "{s}{s}", .{ home, arg[1..] }) catch {
+                self.consoleLine("cd: path too long");
+                return;
+            };
         }
         var cand_buf: [800]u8 = undefined;
         const cand = if (isAbsPath(arg))
@@ -3555,7 +3702,8 @@ pub const Chat = struct {
     fn consoleStart(self: *Chat, dd: []const u8, ai: bool, cmd: []const u8) void {
         const trimmed = std.mem.trim(u8, cmd, " \r\n\t");
         if (trimmed.len == 0) {
-            if (ai) self.foldConsoleAi(dd, "", "(empty command)");
+            // Enter on an empty You prompt prints a fresh prompt, as any terminal does
+            if (ai) self.foldConsoleAi(dd, "", "(empty command)") else self.echoPrompt(false, "");
             return;
         }
         // SHELL BUILTINS (You tab only): cd / pwd / cls resolve instantly in-process — the cwd they maintain
@@ -3628,24 +3776,32 @@ pub const Chat = struct {
         // meaning. The path must be absolute (a relative argv[0] resolves against .cwd — the BUILD dir —
         // not where the script lives).
         //
-        // WHICH shell: the You tab is a POWERSHELL prompt (a real shell for a human: pwd/ls/cat aliases,
-        // sane quoting, real $env: expansion — `pwd` in the old cmd-batch carrier just printed "'pwd' is
-        // not recognized"). The AI door KEEPS the cmd batch carrier: its system prompt + learned lessons
-        // teach the batch %-rules, and changing its dialect would invalidate them.
+        // WHICH shell: the You tab runs the USER'S shell (youShell): Windows PowerShell, PowerShell 7 or cmd on
+        // Windows, the login shell $SHELL names on macOS and Linux. The AI door KEEPS the cmd batch carrier on
+        // Windows and `sh -c` elsewhere: its system prompt + learned lessons teach those dialects, and following
+        // the user's shell would invalidate them.
+        const sc = self.youShell();
+        const ps_door = !ai and sc.kind.isPs(); // the You door rides the PowerShell carrier
+        self.store.lock();
+        const cols: usize = self.store.console_cols;
+        self.store.unlock();
         var win_argv: [1][]const u8 = undefined;
         var win_argv_ps: [7][]const u8 = undefined;
         var apb: [520]u8 = undefined;
-        const posix_argv = [_][]const u8{ "sh", "-c", trimmed };
+        const posix_argv = [_][]const u8{ if (ai) "sh" else sc.pathStr(), "-c", trimmed };
         const argv: []const []const u8 = if (builtin.os.tag == .windows) blk: {
             var cpb: [332]u8 = undefined;
-            const cmdp = std.fmt.bufPrint(&cpb, "{s}{s}", .{ base, if (ai) @as([]const u8, ".cmd") else ".ps1" }) catch {
+            const cmdp = std.fmt.bufPrint(&cpb, "{s}{s}", .{ base, if (ps_door) @as([]const u8, ".ps1") else ".cmd" }) catch {
                 of.close(self.io);
                 ef.close(self.io);
                 self.consoleLaunchFailed(dd, ai, "(failed to prepare the command)");
                 return;
             };
             var script: [8192]u8 = undefined;
-            const body = (if (ai) buildBatchScript(&script, trimmed) else buildPsScript(&script, trimmed)) orelse {
+            // PowerShell lays its tables out for the pane's real width (the UI publishes its column count);
+            // before the pane has been drawn, PowerShell's own 120.
+            const width = if (cols > 0) term.psFormatWidth(cols) else 120;
+            const body = (if (ps_door) buildPsScript(&script, trimmed, width) else buildBatchScript(&script, trimmed)) orelse {
                 of.close(self.io);
                 ef.close(self.io);
                 self.consoleLaunchFailed(dd, ai, "(the command is too long or contains bytes the console cannot carry)");
@@ -3664,13 +3820,14 @@ pub const Chat = struct {
                 self.consoleLaunchFailed(dd, ai, "(failed to prepare the command)");
                 return;
             };
-            if (ai) {
+            if (!ps_door) { // the batch carrier: the Veil tab, or a You tab whose shell is cmd
                 win_argv[0] = apb[0..an];
                 break :blk &win_argv;
             }
             // -NoProfile: fast + reproducible; -NonInteractive: a Read-Host/credential prompt errors instead
             // of hanging a windowless child until the timeout; Bypass is per-process only (no system change).
-            win_argv_ps = .{ "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", apb[0..an] };
+            // The same switches run Windows PowerShell and PowerShell 7.
+            win_argv_ps = .{ sc.pathStr(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", apb[0..an] };
             break :blk &win_argv_ps;
         } else &posix_argv;
         // Credential questions this console cannot answer are turned off in the CHILD's environment, per door
@@ -3679,6 +3836,15 @@ pub const Chat = struct {
         // hang beats a command that refuses to run.
         var env: ?std.process.Environ.Map = consoleEnviron(self.gpa, ai) catch null;
         defer if (env) |*e| e.deinit();
+        // A POSIX shell's programs lay out for the terminal they find (`ls -C`, `ps`, `git log`'s pager width,
+        // Python's get_terminal_size): with no terminal, COLUMNS is the one they all read. The pane's own width.
+        if (env) |*e| {
+            if (!ai and builtin.os.tag != .windows and cols > 0) {
+                var nb: [8]u8 = undefined;
+                const v = std.fmt.bufPrint(&nb, "{d}", .{cols}) catch "";
+                if (v.len > 0) e.put("COLUMNS", v) catch {};
+            }
+        }
         const child = std.process.spawn(self.io, .{
             .argv = argv,
             .environ_map = if (env) |*e| e else null,
@@ -3692,7 +3858,7 @@ pub const Chat = struct {
             ef.close(self.io);
             if (builtin.os.tag == .windows) {
                 var cpb2: [332]u8 = undefined;
-                if (std.fmt.bufPrint(&cpb2, "{s}{s}", .{ base, if (ai) @as([]const u8, ".cmd") else ".ps1" })) |cmdp| {
+                if (std.fmt.bufPrint(&cpb2, "{s}{s}", .{ base, if (ps_door) @as([]const u8, ".ps1") else ".cmd" })) |cmdp| {
                     Io.Dir.cwd().deleteFile(self.io, cmdp) catch {};
                 } else |_| {}
             }
@@ -3708,6 +3874,7 @@ pub const Chat = struct {
         var p: ConsoleProc = .{
             .child = child,
             .ai = ai,
+            .ps = ps_door,
             .started_s = now,
             .deadline_s = now + (if (ai) CONSOLE_TIMEOUT_AI_S else CONSOLE_TIMEOUT_YOU_S),
         };
@@ -3825,7 +3992,10 @@ pub const Chat = struct {
         } else if (self.consoleSinkBytes(p) > CONSOLE_MAX_OUTPUT) {
             outcome = .flooded;
         }
-        if (outcome == .running) return; // still going — poll again next tick
+        if (outcome == .running) { // still going: show what it has printed so far, poll again next tick
+            self.streamConsole(p, false);
+            return;
+        }
 
         // Reap the child (natural exit) or force-kill it. Child.kill is native TerminateProcess via the Io
         // vtable (no taskkill child, mirroring terminateVeilPid) and also reaps + closes the handle. On a
@@ -3841,6 +4011,7 @@ pub const Chat = struct {
 
         const ai = p.ai;
         const timeout_s = if (ai) CONSOLE_TIMEOUT_AI_S else CONSOLE_TIMEOUT_YOU_S;
+        self.streamConsole(p, true); // the child is gone: the last of its output reaches the scrollback
 
         // Read the captured output (stdout then stderr), bounded — one heap scratch split between the sinks.
         var ob: [332]u8 = undefined;
@@ -3855,7 +4026,7 @@ pub const Chat = struct {
         Io.Dir.cwd().deleteFile(self.io, errp) catch {};
         if (builtin.os.tag == .windows) { // the script carrier (only safe to delete once the child is dead)
             var cpb: [332]u8 = undefined;
-            if (std.fmt.bufPrint(&cpb, "{s}{s}", .{ p.baseStr(), if (ai) @as([]const u8, ".cmd") else ".ps1" })) |cmdp| {
+            if (std.fmt.bufPrint(&cpb, "{s}{s}", .{ p.baseStr(), if (p.ps) @as([]const u8, ".ps1") else ".cmd" })) |cmdp| {
                 Io.Dir.cwd().deleteFile(self.io, cmdp) catch {};
             } else |_| {}
         }
@@ -3894,11 +4065,16 @@ pub const Chat = struct {
         else
             note;
 
-        // Scrollback: stdout, then stderr, then the note (matches the old separate-stream append order).
-        if (out_slice.len > 0) self.store.consoleAppend(ai, out_slice);
-        if (err_slice.len > 0) self.store.consoleAppend(ai, err_slice);
-        if (out_slice.len == 0 and err_slice.len == 0) self.store.consoleAppend(ai, "(no output)\n");
-        if (note_all.len > 0) self.store.consoleAppend(ai, note_all);
+        // Scrollback: the output streamed in already (streamConsole); what is left is the status note, dimmed
+        // on its own line. "(no output)" belongs to the Veil tab, where a person watches what the AI ran; on the
+        // You tab the next prompt says the command is done, as in any terminal.
+        if (ai and out_slice.len == 0 and err_slice.len == 0) self.store.consoleAppend(ai, "(no output)\n");
+        if (note_all.len > 0) {
+            self.store.consoleFreshLine(ai);
+            self.store.consoleAppend(ai, "\x1b[90m");
+            self.store.consoleAppend(ai, note_all);
+            self.store.consoleAppend(ai, "\x1b[39m");
+        }
         self.setConsoleBusy(ai, false);
         log.info("console: {s} finished ({t}) — {d}b out, {d}b err", .{ if (ai) "veil" else "you", outcome, out_slice.len, err_slice.len });
 
@@ -4050,6 +4226,44 @@ pub const Chat = struct {
         } else {
             self.console = null;
             self.console_cancel = false;
+        }
+    }
+
+    /// Copy what a command has written since the last look into its scrollback: stdout, then stderr in red, so
+    /// output appears line by line while the command runs, as in a terminal, instead of all at once when it
+    /// ends. One bounded read per sink per tick; `drain` reads to the end (the child has exited). A sink that
+    /// races ahead of the pane (a flood) skips to its newest STREAM_TAIL bytes with a dim marker: the
+    /// scrollback holds 16KB, so older bytes could never be seen anyway. Only whole UTF-8 sequences are
+    /// copied (the rest waits for the next read), so the colour codes around a stderr run never split a glyph.
+    fn streamConsole(self: *Chat, p: *ConsoleProc, drain: bool) void {
+        const STREAM_TAIL: u64 = 16 << 10;
+        const SKIP_PAST: u64 = 256 << 10;
+        var buf: [16 << 10]u8 = undefined;
+        for ([_]bool{ false, true }) |is_err| {
+            var pb: [332]u8 = undefined;
+            const path = std.fmt.bufPrint(&pb, "{s}{s}", .{ p.baseStr(), if (is_err) ".err" else ".out" }) catch continue;
+            const off = if (is_err) &p.err_off else &p.out_off;
+            const f = Io.Dir.cwd().openFile(self.io, path, .{}) catch continue;
+            defer f.close(self.io);
+            const size = (f.stat(self.io) catch continue).size;
+            if (size > off.* + SKIP_PAST) {
+                off.* = size - STREAM_TAIL;
+                self.store.consoleFreshLine(p.ai);
+                self.store.consoleAppend(p.ai, "\x1b[90m[... earlier output skipped ...]\x1b[39m\n");
+            }
+            var rounds: usize = 0;
+            while (off.* < size and rounds < (if (drain) @as(usize, 64) else 1)) : (rounds += 1) {
+                const want: usize = @intCast(@min(buf.len, size - off.*));
+                const got = f.readPositionalAll(self.io, buf[0..want], off.*) catch break;
+                if (got == 0) break;
+                // hold back a trailing partial UTF-8 sequence — unless the child is gone and it never completes
+                const whole = if (drain and off.* + got >= size) got else term.completeUtf8Len(buf[0..got]);
+                if (whole == 0) break;
+                off.* += whole;
+                if (is_err) self.store.consoleAppend(p.ai, "\x1b[31m");
+                self.store.consoleAppend(p.ai, buf[0..whole]);
+                if (is_err) self.store.consoleAppend(p.ai, "\x1b[39m");
+            }
         }
     }
 
@@ -10999,17 +11213,25 @@ fn buildBatchScript(buf: []u8, cmd: []const u8) ?[]const u8 {
 }
 
 /// Compose the PowerShell script that carries ONE You-tab command (the AI door keeps the batch carrier
-/// above — its prompt + learned lessons speak batch). Three pieces around the verbatim command:
+/// above — its prompt + learned lessons speak batch). The pieces around the command:
 ///   1) a UTF-8 BOM, so Windows PowerShell 5.1 reads the FILE as UTF-8 (BOM-less .ps1 parses as ANSI and
 ///      garbles any non-ASCII path/arg);
 ///   2) an output-encoding prelude (try/catch — the setter can throw with no console attached) + Python
 ///      UTF-8 env, mirroring the batch carrier's chcp/PYTHONUTF8 fix;
-///   3) an exit-code trailer so the child's exit status matches what a real shell would report:
-///      $LASTEXITCODE when a native command ran, else $? for cmdlet success/failure.
-/// The command itself is embedded VERBATIM — PowerShell parses the file with its full grammar, so quotes,
-/// pipes, $vars and operators mean exactly what they mean at a real PS prompt (nothing to escape, unlike
-/// batch's %-rules). Returns null when the command can't be carried (NUL byte / overflow). Pure — unit-tested.
-fn buildPsScript(buf: []u8, cmd: []const u8) ?[]const u8 {
+///   3) the command as a single-quoted LITERAL turned into a ScriptBlock and dot-sourced, its output piped
+///      through `Out-String -Stream -Width <width>`. A windowless PowerShell formats every table to a 120-column
+///      console it cannot be told to shrink (setting the buffer size throws), and pads each row out to it, so
+///      a narrow pane used to show each `dir` row split mid-name with a blank row after it; Out-String lays
+///      the table out for the width the pane really has, and -Stream still hands each line over as it is made
+///      (output keeps streaming). Being a ScriptBlock also gives PowerShell's own error positions: "At line:1
+///      char:1", where a carrier line number used to show. A parse error prints as PowerShell prints it, exit 1;
+///   4) the exit-code trailer, so the child's status matches what a real shell would report: $LASTEXITCODE
+///      when a native command ran, else the success ($?) of the command's LAST statement — captured inside
+///      the block by a line appended after the command, because $? after the pipeline only reports Out-String.
+/// In a single-quoted literal only the quote itself is special, and PowerShell reads the typographic single
+/// quotes (U+2018..U+201B) as that quote too — each is doubled, so the command reaches the parser verbatim.
+/// Returns null when the command can't be carried (NUL byte / overflow). Pure — unit-tested.
+fn buildPsScript(buf: []u8, cmd: []const u8, width: usize) ?[]const u8 {
     const H = struct {
         fn put(b: []u8, at: usize, s: []const u8) ?usize {
             if (at + s.len > b.len) return null;
@@ -11019,7 +11241,8 @@ fn buildPsScript(buf: []u8, cmd: []const u8) ?[]const u8 {
     };
     var w = H.put(buf, 0, "\xEF\xBB\xBF" ++
         "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\r\n" ++
-        "$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'\r\n") orelse return null;
+        "$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'\r\n" ++
+        "$__veil = '") orelse return null;
     var i: usize = 0;
     while (i < cmd.len) : (i += 1) {
         const c = cmd[i];
@@ -11027,15 +11250,25 @@ fn buildPsScript(buf: []u8, cmd: []const u8) ?[]const u8 {
         if (c == '\r') continue; // dropped; the matching \n below re-emits the full CRLF
         if (c == '\n') {
             w = H.put(buf, w, "\r\n") orelse return null;
+        } else if (c == '\'') {
+            w = H.put(buf, w, "''") orelse return null;
+        } else if (c == 0xE2 and i + 2 < cmd.len and cmd[i + 1] == 0x80 and cmd[i + 2] >= 0x98 and cmd[i + 2] <= 0x9B) {
+            w = H.put(buf, w, cmd[i .. i + 3]) orelse return null; // U+2018..U+201B: doubled like '
+            w = H.put(buf, w, cmd[i .. i + 3]) orelse return null;
+            i += 2;
         } else {
             if (w >= buf.len) return null;
             buf[w] = c;
             w += 1;
         }
     }
-    w = H.put(buf, w, "\r\n" ++
-        "if ($LASTEXITCODE -is [int]) { exit $LASTEXITCODE }\r\n" ++
-        "if ($?) { exit 0 } else { exit 1 }\r\n") orelse return null;
+    var tb: [96]u8 = undefined;
+    const pipe = std.fmt.bufPrint(&tb, ". $__veil | Out-String -Stream -Width {d}\r\n", .{std.math.clamp(width, 20, 1000)}) catch return null;
+    w = H.put(buf, w, "\r\n$global:__veil_ok = $?'\r\n" ++
+        "try { $__veil = [ScriptBlock]::Create($__veil) } catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; [Console]::Error.WriteLine($e.Message); exit 1 }\r\n") orelse return null;
+    w = H.put(buf, w, pipe) orelse return null;
+    w = H.put(buf, w, "if ($LASTEXITCODE -is [int]) { exit $LASTEXITCODE }\r\n" ++
+        "if ($global:__veil_ok -eq $false) { exit 1 } else { exit 0 }\r\n") orelse return null;
     return buf[0..w];
 }
 
@@ -15625,24 +15858,144 @@ test "scRawField matches the KEY, not a same-named VALUE (the [tool:] blank-name
     try std.testing.expect(scRawField(msg, "tool") == null); // absent field → null
 }
 
-test "buildPsScript: BOM + encoding prelude, verbatim command, exit trailer, CRLF, NUL/overflow rejected" {
+test "buildPsScript: BOM + encoding prelude, the command as a quoted literal, the pane's width, exit trailer" {
     var buf: [8192]u8 = undefined;
     const PRE = "\xEF\xBB\xBF" ++
         "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\r\n" ++
-        "$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'\r\n";
-    const POST = "\r\n" ++
-        "if ($LASTEXITCODE -is [int]) { exit $LASTEXITCODE }\r\n" ++
-        "if ($?) { exit 0 } else { exit 1 }\r\n";
-    // the command is carried VERBATIM — PS quoting/vars/pipes must not be touched (no batch %-mangling)
-    try std.testing.expectEqualStrings(PRE ++ "git log --format=\"%h %s\" | Select-Object -First 3" ++ POST, buildPsScript(&buf, "git log --format=\"%h %s\" | Select-Object -First 3").?);
-    try std.testing.expectEqualStrings(PRE ++ "echo $env:PATH" ++ POST, buildPsScript(&buf, "echo $env:PATH").?);
+        "$env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'\r\n" ++
+        "$__veil = '";
+    const MID = "\r\n$global:__veil_ok = $?'\r\n" ++
+        "try { $__veil = [ScriptBlock]::Create($__veil) } catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; [Console]::Error.WriteLine($e.Message); exit 1 }\r\n";
+    const POST = "if ($LASTEXITCODE -is [int]) { exit $LASTEXITCODE }\r\n" ++
+        "if ($global:__veil_ok -eq $false) { exit 1 } else { exit 0 }\r\n";
+    const W60 = ". $__veil | Out-String -Stream -Width 60\r\n";
+    // quotes, vars and pipes reach PowerShell's parser untouched (no batch %-mangling)
+    try std.testing.expectEqualStrings(PRE ++ "git log --format=\"%h %s\" | Select-Object -First 3" ++ MID ++ W60 ++ POST, buildPsScript(&buf, "git log --format=\"%h %s\" | Select-Object -First 3", 60).?);
+    try std.testing.expectEqualStrings(PRE ++ "echo $env:PATH" ++ MID ++ W60 ++ POST, buildPsScript(&buf, "echo $env:PATH", 60).?);
+    // the one byte special inside the literal is the quote itself — and its typographic twins, which
+    // PowerShell also reads as a quote
+    try std.testing.expectEqualStrings(PRE ++ "echo ''it''''s'' \xE2\x80\x98\xE2\x80\x98x\xE2\x80\x99\xE2\x80\x99" ++ MID ++ W60 ++ POST, buildPsScript(&buf, "echo 'it''s' \xE2\x80\x98x\xE2\x80\x99", 60).?);
     // multi-line commands normalize to CRLF (either input form)
-    try std.testing.expectEqualStrings(PRE ++ "echo a\r\necho b" ++ POST, buildPsScript(&buf, "echo a\necho b").?);
-    try std.testing.expectEqualStrings(PRE ++ "echo a\r\necho b" ++ POST, buildPsScript(&buf, "echo a\r\necho b").?);
+    try std.testing.expectEqualStrings(PRE ++ "echo a\r\necho b" ++ MID ++ W60 ++ POST, buildPsScript(&buf, "echo a\necho b", 60).?);
+    try std.testing.expectEqualStrings(PRE ++ "echo a\r\necho b" ++ MID ++ W60 ++ POST, buildPsScript(&buf, "echo a\r\necho b", 60).?);
+    // the width is clamped to what Out-String can use
+    try std.testing.expect(std.mem.indexOf(u8, buildPsScript(&buf, "dir", 3).?, "-Width 20\r\n") != null);
     // a NUL can't ride a script file; a too-small buffer refuses instead of truncating the command
-    try std.testing.expect(buildPsScript(&buf, "echo a\x00b") == null);
+    try std.testing.expect(buildPsScript(&buf, "echo a\x00b", 60) == null);
     var tiny: [64]u8 = undefined;
-    try std.testing.expect(buildPsScript(&tiny, "dir") == null);
+    try std.testing.expect(buildPsScript(&tiny, "dir", 60) == null);
+}
+
+test "micro-console: the PowerShell carrier formats to the pane's width and keeps PowerShell's exit status" {
+    if (builtin.os.tag != .windows) return; // the You door is PowerShell on Windows only
+    const dd = "zig-console-width-tmp";
+    var ctx = ConsoleTestCtx.init(dd, false);
+    defer ctx.deinit(dd);
+    ctx.store.console_cols = 50; // what the pane publishes
+    // a table: every row comes back at most the formatting width (it used to be padded to 120)
+    ctx.chat.consoleStart(dd, false, "[pscustomobject]@{ Name = 'alpha'; Size = 1 }, [pscustomobject]@{ Name = 'beta'; Size = 22 } | Format-Table");
+    ctx.drain(dd);
+    const s = ctx.store.console_you[0..ctx.store.console_you_len];
+    try std.testing.expect(std.mem.indexOf(u8, s, "alpha") != null and std.mem.indexOf(u8, s, "beta") != null);
+    var it = std.mem.splitScalar(u8, s, '\n');
+    var table_rows: usize = 0;
+    while (it.next()) |ln| {
+        const row = std.mem.trimEnd(u8, ln, "\r");
+        if (std.mem.startsWith(u8, row, "PS ")) continue; // the echoed command line, not output
+        if (std.mem.indexOf(u8, row, "alpha") == null and std.mem.indexOf(u8, row, "beta") == null and std.mem.indexOf(u8, row, "----") == null) continue;
+        table_rows += 1;
+        try std.testing.expect(row.len <= term.psFormatWidth(50));
+    }
+    try std.testing.expect(table_rows >= 3);
+    // a failing cmdlet as the LAST statement exits 1; one followed by a statement that succeeds exits 0
+    ctx.chat.consoleStart(dd, false, "Get-Item C:\\definitely-not-here-veil");
+    ctx.drain(dd);
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "(exit code 1)"));
+    ctx.store.console_you_len = 0;
+    ctx.chat.consoleStart(dd, false, "Get-Item C:\\definitely-not-here-veil; 'after'");
+    ctx.drain(dd);
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "after"));
+    try std.testing.expect(!consoleScrollHas(ctx.store, false, "(exit code"));
+    // a quote inside the command survives the literal; stderr arrives coloured red
+    ctx.store.console_you_len = 0;
+    ctx.chat.consoleStart(dd, false, "echo 'it''s'; Write-Error 'boom'");
+    ctx.drain(dd);
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "it's"));
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "\x1b[31m"));
+    // the echo is a real prompt: "PS <path>> " then the command
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "PS "));
+}
+
+test "micro-console: the You door runs the user's own shell, found in their environment" {
+    const gpa = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{ .environ = llm.osEnviron() });
+    defer threaded.deinit();
+    const tio = threaded.io();
+    var env = std.process.Environ.Map.init(gpa);
+    defer env.deinit();
+    if (builtin.os.tag == .windows) {
+        // the machine's own environment finds Windows PowerShell where every Windows keeps it
+        var real = try std.process.Environ.createMap(llm.osEnviron(), gpa);
+        defer real.deinit();
+        const found = detectShell(tio, &real);
+        try std.testing.expectEqual(term.Shell.powershell, found.kind);
+        try std.testing.expect(std.ascii.endsWithIgnoreCase(found.pathStr(), "\\powershell.exe"));
+        // no PowerShell anywhere it is looked for: cmd, from %ComSpec%; home is USERPROFILE
+        try env.put("SystemRoot", "C:\\no-such-windows-veil");
+        try env.put("ProgramFiles", "C:\\no-such-programs-veil");
+        try env.put("PATH", "C:\\no-such-bin-veil");
+        try env.put("ComSpec", "C:\\no-such-windows-veil\\system32\\cmd.exe");
+        try env.put("USERPROFILE", "C:\\Users\\someone");
+        const c = detectShell(tio, &env);
+        try std.testing.expectEqual(term.Shell.cmd, c.kind);
+        try std.testing.expectEqualStrings("C:\\no-such-windows-veil\\system32\\cmd.exe", c.pathStr());
+        try std.testing.expectEqualStrings("C:\\Users\\someone", c.homeStr());
+        return;
+    }
+    try env.put("HOME", "/home/someone");
+    try env.put("SHELL", "/bin/sh");
+    var c = detectShell(tio, &env);
+    try std.testing.expectEqual(term.Shell.sh, c.kind);
+    try std.testing.expectEqualStrings("/bin/sh", c.pathStr());
+    try std.testing.expectEqualStrings("/home/someone", c.homeStr());
+    // a SHELL naming no file, or not an absolute path, falls back to /bin/sh
+    try env.put("SHELL", "/no/such/dir/zsh");
+    c = detectShell(tio, &env);
+    try std.testing.expectEqual(term.Shell.sh, c.kind);
+    try std.testing.expectEqualStrings("/bin/sh", c.pathStr());
+    try env.put("SHELL", "zsh");
+    c = detectShell(tio, &env);
+    try std.testing.expectEqualStrings("/bin/sh", c.pathStr());
+    // a real bash, where the machine has one, is bash
+    if (Io.Dir.cwd().statFile(tio, "/bin/bash", .{})) |_| {
+        try env.put("SHELL", "/bin/bash");
+        c = detectShell(tio, &env);
+        try std.testing.expectEqual(term.Shell.bash, c.kind);
+        try std.testing.expectEqualStrings("/bin/bash", c.pathStr());
+    } else |_| {}
+}
+
+test "micro-console: in a POSIX shell the You door echoes that shell's prompt and tells it the pane's width" {
+    if (builtin.os.tag == .windows) return; // Windows: the PowerShell carrier test above
+    const gpa = std.testing.allocator;
+    const dd = "zig-console-posix-tmp";
+    var ctx = ConsoleTestCtx.init(dd, false);
+    defer ctx.deinit(dd);
+    var seeded = try seedConsoleEnviron(gpa, false);
+    defer seeded.deinit();
+    try seeded.put("SHELL", "/bin/sh");
+    test_console_environ = &seeded;
+    defer test_console_environ = null;
+    ctx.store.console_cols = 61; // what the pane publishes
+    ctx.chat.consoleStart(dd, false, "echo \"cols=$COLUMNS\"");
+    ctx.drain(dd);
+    try std.testing.expectEqual(term.Shell.sh, ctx.store.console_shell);
+    try std.testing.expect(consoleScrollHas(ctx.store, false, " $ echo")); // `<path> $ ` then the command
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "cols=61"));
+    // a failing command reports its exit status, as the PowerShell door does
+    ctx.chat.consoleStart(dd, false, "exit 3");
+    ctx.drain(dd);
+    try std.testing.expect(consoleScrollHas(ctx.store, false, "(exit code 3)"));
 }
 
 test "lastPathSegment + isAbsPath: prompt/cd helpers handle both slash families" {

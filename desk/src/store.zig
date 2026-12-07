@@ -8,6 +8,7 @@ const scan = @import("scan.zig");
 const tots = @import("tots.zig");
 const harness = @import("harness.zig");
 const log = @import("log.zig");
+const term = @import("term.zig");
 
 /// A tiny io-free spinlock. std.Thread.Mutex is gone in this Zig and std.Io.Mutex needs an io handle the
 /// UI thread doesn't carry. Critical sections here are microscopic (copying a few small fixed arrays under
@@ -1228,6 +1229,14 @@ pub const Store = struct {
     // The You shell's CURRENT DIRECTORY (chat thread resolves + writes; the console UI shows it as the prompt).
     console_cwd: [400]u8 = undefined,
     console_cwd_len: usize = 0,
+    // The console pane's width in terminal columns (the UI measures + writes it; 0 = not drawn yet). The chat
+    // thread formats PowerShell output and shortens prompt paths to it, as a shell sizes itself to its terminal.
+    console_cols: u16 = 0,
+    // The You tab's shell and the home directory `~` stands for (the chat thread finds them in the user's
+    // environment and writes them; the UI draws the prompt, the typed line and Tab completion to match).
+    console_shell: term.Shell = term.default_shell,
+    console_home: [400]u8 = undefined,
+    console_home_len: usize = 0,
     casts: [MAX_CASTS]CastRow = undefined,
     cast_count: usize = 0,
     cast_tail: [CAST_TAIL]scan.Ev = undefined, // live event tail of the newest active cast
@@ -1613,6 +1622,16 @@ pub const Store = struct {
         lenp.* += n;
     }
 
+    /// End the scrollback's current line unless it is already at a line start (trailing colour codes don't
+    /// count as text), so a prompt or a note never glues onto output that lacked a final newline.
+    pub fn consoleFreshLine(s: *Store, ai: bool) void {
+        s.lock();
+        const buf = if (ai) s.console_ai[0..s.console_ai_len] else s.console_you[0..s.console_you_len];
+        const fresh = term.endsAtLineStart(buf);
+        s.unlock();
+        if (!fresh) s.consoleAppend(ai, "\n");
+    }
+
     /// Wipe a console scrollback (the You shell's `clear`/`cls` builtin; ai=Veil kept for symmetry).
     pub fn consoleClear(s: *Store, ai: bool) void {
         s.lock();
@@ -1621,6 +1640,14 @@ pub const Store = struct {
     }
 
     /// Publish the You shell's current directory (chat thread resolves it; the console UI shows the prompt).
+    pub fn consoleSetShell(s: *Store, shell: term.Shell, home: []const u8) void {
+        s.lock();
+        defer s.unlock();
+        s.console_shell = shell;
+        s.console_home_len = @min(home.len, s.console_home.len);
+        @memcpy(s.console_home[0..s.console_home_len], home[0..s.console_home_len]);
+    }
+
     pub fn consoleSetCwd(s: *Store, cwd: []const u8) void {
         s.lock();
         defer s.unlock();

@@ -718,6 +718,11 @@ pub fn measureMono(s: [:0]const u8, size: i32) i32 {
 pub fn measureMonoF(s: [:0]const u8, size: i32) f32 {
     return rl.measureTextEx(theMono(), s, scaledMono(size), 0.5).x;
 }
+/// The pixel size mono text of `size` draws at (the user's text-size setting applied) — what a grid of mono
+/// rows derives its line height from.
+pub fn monoPx(size: i32) f32 {
+    return scaledMono(size);
+}
 /// Monospace clip helper for the console.
 pub fn textMonoClip(s: []const u8, x: i32, y: i32, size: i32, c: Color, max_w: i32) void {
     const b = nextBuf();
