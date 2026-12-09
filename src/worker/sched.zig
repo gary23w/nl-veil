@@ -32,6 +32,7 @@ const httpz = @import("httpz");
 const http = @import("../gateway/http.zig");
 const chat_engine = @import("chat/engine.zig");
 const cpaths = @import("chat/paths.zig"); // conv → build-tree mapping: a run builds in _sched/{task}/runs/{stamp}
+const loop_mod = @import("chat/loop.zig"); // loop mode: the /loop grammar, pace and stop rules this thread drives
 const cf_oauth = @import("../config/cf_oauth.zig"); // a task owner's Cloudflare login covers their scheduled runs too
 const modelcfg = @import("modelcfg"); // a MODULE (this dir's modelcfg.zig) — never a path import
 
@@ -926,6 +927,7 @@ pub fn tick(app: *App) void {
         const owner = app.auth.userById(uid) orelse continue;
         if (!app.auth.isAdmin(owner)) continue;
         tickUser(app, arena, uid, now);
+        tickLoops(app, arena, uid, now); // LOOP MODE: /loop ticks, under the same admin gate
     }
 }
 
@@ -964,6 +966,145 @@ pub fn bgLoop(app: *App) void {
         tick(app);
         var slept: usize = 0;
         while (slept < 50) : (slept += 1) threadSleepMs(app.io, 100);
+    }
+}
+
+// ---- LOOP MODE: /loop ticks into the conversation that set them (chat/loop.zig) -------------------------------
+//
+// A loop is one JSON file at `{data}/u{uid}/_loops/{conv}.json`. Where a scheduled task mints a NEW conversation
+// per run, a loop posts its prompt back into the SAME conversation, through the same two engine entry points
+// (tryBeginTurn + spawnTurn). This thread decides WHEN and reads how the last tick ended; loop.zig holds the
+// grammar, the pace and the stop rules; the engine runs the turn. Loop files are read and written under
+// sched_mtx, like task files, and a tick is launched outside it for the reason launchRun gives.
+
+/// The provider a loop's ticks run on: the starting turn's trio, keys already reduced by the engine the way
+/// schedule_task reduces them (no Cloudflare login token on disk), and that turn's fast choice.
+pub const LoopProvider = struct {
+    base_url: []const u8 = "",
+    model: []const u8 = "",
+    api_key: []const u8 = "",
+    think_base_url: []const u8 = "",
+    think_model: []const u8 = "",
+    think_api_key: []const u8 = "",
+    prompt_base_url: []const u8 = "",
+    prompt_model: []const u8 = "",
+    prompt_api_key: []const u8 = "",
+    fast: bool = false,
+};
+
+/// Apply one `/loop` command for `conv` and write what the user reads into `buf`. The engine calls this from the
+/// turn that carried the command; `prov` is used by a start only.
+pub fn loopCommand(app: *App, uid: u64, conv: []const u8, cmd: loop_mod.Cmd, prov: LoopProvider, buf: []u8) []const u8 {
+    const seg = safeSeg(conv);
+    if (seg.len == 0) return "loop: this conversation's id cannot carry a loop";
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const dir = std.fmt.allocPrint(arena, "{s}/u{d}/_loops", .{ app.data, uid }) catch return "loop: out of memory";
+    const now = nowSecs(app.io);
+    sched_mtx.lockUncancelable(app.io);
+    defer sched_mtx.unlock(app.io);
+    switch (cmd) {
+        .none => return "",
+        .start => |s| {
+            var l = loop_mod.begin(seg, s, now);
+            l.fast = prov.fast;
+            l.base_url = prov.base_url;
+            l.model = prov.model;
+            l.api_key = prov.api_key;
+            l.think_base_url = prov.think_base_url;
+            l.think_model = prov.think_model;
+            l.think_api_key = prov.think_api_key;
+            l.prompt_base_url = prov.prompt_base_url;
+            l.prompt_model = prov.prompt_model;
+            l.prompt_api_key = prov.prompt_api_key;
+            if (!loop_mod.save(app.gpa, app.io, dir, l)) return "loop: could not write the loop file";
+            return loop_mod.startText(buf, l);
+        },
+        else => {
+            var l = loop_mod.load(arena, app.io, dir, seg) orelse return loop_mod.NO_LOOP;
+            if (loop_mod.apply(&l, cmd, now)) {
+                if (!loop_mod.save(app.gpa, app.io, dir, l)) return "loop: could not write the loop file";
+            }
+            return loop_mod.statusText(buf, l, now);
+        },
+    }
+}
+
+/// Send one tick of `l` into its conversation NOW. Returns false when the turn could not start (the conversation
+/// or the engine is busy); nothing is persisted then, so the loop stays due and the next pass retries.
+/// LOCKING: callers must NOT hold sched_mtx (see launchRun).
+fn launchLoopTick(app: *App, alloc: std.mem.Allocator, uid: u64, l: loop_mod.Loop, dir: []const u8, now: i64) bool {
+    const text = loop_mod.tickMessage(app.gpa, l) orelse return false;
+    defer app.gpa.free(text);
+    // the same blank-filling and login resolution a scheduled run gets, through the same function
+    const as_task: Task = .{ .base_url = l.base_url, .model = l.model, .api_key = l.api_key };
+    const pr = resolveProvider(app, alloc, uid, &as_task);
+    const trio: chat_engine.ModelTrio = .{
+        .coding = .{ .base_url = pr.base, .key = pr.key, .model = pr.model },
+        .thinking = .{ .base_url = l.think_base_url, .key = roleKey(app, alloc, uid, l.think_base_url, l.think_model, l.think_api_key), .model = l.think_model },
+        .prompting = .{ .base_url = l.prompt_base_url, .key = roleKey(app, alloc, uid, l.prompt_base_url, l.prompt_model, l.prompt_api_key), .model = l.prompt_model },
+    };
+    if (!chat_engine.tryBeginTurn(app.io, l.conv)) return false;
+    // loop=0 (auto-loop OFF): a tick is one look, and the repetition is this file's job, not the drive loop's.
+    // tool_client=false: no client is attached to a tick, so its tools run server-side, as a scheduled run's do.
+    chat_engine.spawnTurn(app, uid, l.conv, trio, text, 0, false, "", l.fast, false, false, null, null);
+    {
+        sched_mtx.lockUncancelable(app.io);
+        defer sched_mtx.unlock(app.io);
+        var fresh = loop_mod.load(alloc, app.io, dir, l.conv) orelse l; // a retune between the read and here is kept
+        fresh.runs += 1;
+        fresh.last_fire = now;
+        fresh.awaiting = true;
+        _ = loop_mod.save(app.gpa, app.io, dir, fresh);
+    }
+    return true;
+}
+
+/// One pass over one user's loops: fold every finished tick, end what has expired, send what is due.
+fn tickLoops(app: *App, arena: std.mem.Allocator, uid: u64, now: i64) void {
+    const dir_path = std.fmt.allocPrint(arena, "{s}/u{d}/_loops", .{ app.data, uid }) catch return;
+    var dir = std.Io.Dir.cwd().openDir(app.io, dir_path, .{ .iterate = true }) catch return; // no _loops yet → no loops
+    defer dir.close(app.io);
+    var it = dir.iterate();
+    while (it.next(app.io) catch null) |ent| {
+        if (ent.kind != .file or !std.mem.endsWith(u8, ent.name, ".json")) continue; // skips .tmp mid-save files too
+        const conv = arena.dupe(u8, safeSeg(ent.name[0 .. ent.name.len - 5])) catch continue;
+        if (conv.len == 0) continue;
+        const conv_dir = std.fmt.allocPrint(arena, "{s}/u{d}/_chat/convs/{s}", .{ app.data, uid, conv }) catch continue;
+        var due: ?loop_mod.Loop = null;
+        {
+            sched_mtx.lockUncancelable(app.io);
+            defer sched_mtx.unlock(app.io);
+            var l = loop_mod.load(arena, app.io, dir_path, conv) orelse continue;
+            // a deleted conversation takes its loop with it
+            std.Io.Dir.cwd().access(app.io, conv_dir, .{}) catch {
+                loop_mod.remove(app.io, dir_path, conv);
+                continue;
+            };
+            if (l.status != .active) continue;
+            if (chat_engine.isTurnLive(app.io, conv)) continue; // the tick, or the user's own turn, is still running
+            if (l.awaiting) {
+                // FOLD: the tick's turn is over. Its answer is the newest assistant row since the fire; none at
+                // all (a provider error, a Stop) is a failed tick.
+                var note: [240]u8 = undefined;
+                var rep: loop_mod.Report = .{};
+                const mp = std.fmt.allocPrint(arena, "{s}/messages.jsonl", .{conv_dir}) catch continue;
+                if (std.Io.Dir.cwd().readFileAlloc(app.io, mp, arena, .limited(64 << 20))) |msgs| {
+                    if (loop_mod.lastAnswer(arena, msgs, l.last_fire)) |ans| rep = loop_mod.parseSignal(ans, &note);
+                } else |_| {}
+                _ = loop_mod.fold(&l, rep, now);
+                _ = loop_mod.save(app.gpa, app.io, dir_path, l); // `note` is copied into the file here, before it leaves scope
+                continue; // a tick that is due now goes out on the next pass
+            }
+            if (l.expires > 0 and now >= l.expires) {
+                l.status = .expired;
+                _ = loop_mod.save(app.gpa, app.io, dir_path, l);
+                continue;
+            }
+            if (l.next_due <= now) due = l;
+        }
+        if (due) |l| _ = launchLoopTick(app, arena, uid, l, dir_path, now);
     }
 }
 

@@ -40,6 +40,7 @@ const builtin_mod = @import("../builtin.zig"); // the built-in engine's sentinel
 const cplan = @import("plan.zig");
 const clef = @import("clef.zig"); // clef mode: yes/no decisions answered as probabilities by Cloudflare's Clef (opt-in, NL_CLEF)
 const goal_mod = @import("goal.zig"); // goal mode: the auto-loop with a stored goal, an iteration log and a measure
+const loop_mod = @import("loop.zig"); // loop mode: /loop re-sends one prompt into this conversation on a pace
 const cync = @import("sync.zig");
 const toolperf = @import("toolperf.zig"); // per-machine tool latency/reliability learning (dynamic, emergent)
 const deploy_service = @import("../deploy/service.zig");
@@ -3061,6 +3062,20 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
                 return;
             }
         },
+    }
+    // LOOP MODE (loop.zig): `/loop ...` sets, tunes or reports this conversation's loop and is answered here
+    // without a model call. The scheduler thread (sched.zig) sends the ticks, each one an ordinary turn.
+    {
+        var loop_cmd_buf: [2048]u8 = undefined;
+        const loop_cmd = loop_mod.parseCommand(user_text_in, &loop_cmd_buf);
+        if (loop_cmd != .none) {
+            var lrb: [1800]u8 = undefined;
+            const reply = loopCommandReply(app, uid, conv, trio, fast, is_admin, loop_cmd, &lrb);
+            appendMsg(app, conv_dir, "assistant", reply, "veil", nowSecs(app.io));
+            emitAssistant(app, conv_dir, reply);
+            finishTurn(app, conv_dir, usage_t0);
+            return;
+        }
     }
     // The afk tier IS a forever goal now: with none stored, the conversation's first message becomes one, so the
     // run-until-stopped promise holds and afk gains the iteration log and the measurement.
@@ -11465,6 +11480,28 @@ test "schedule_task never writes the Cloudflare login's access token into a task
     try std.testing.expectEqualStrings("tok-other", schedKeyToStore("https://api.cloudflare.com/client/v4/accounts/ffff/ai/v1", "tok-other", login));
     // no login at all: nothing changes
     try std.testing.expectEqualStrings("cf-access-token-xyz", schedKeyToStore(login, "cf-access-token-xyz", ""));
+}
+
+/// LOOP MODE: answer one `/loop` command. A loop's ticks are unattended turns, so they inherit THIS turn's trio
+/// the way a scheduled task does, with the same rule about the Cloudflare login's token (schedKeyToStore).
+fn loopCommandReply(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, fast: bool, is_admin: bool, cmd: loop_mod.Cmd, buf: []u8) []const u8 {
+    // the scheduler thread sends ticks for admin accounts only (sched.tick), so a loop set by anyone else would never run
+    if (!is_admin) return "Loop mode sends unattended turns, which only the admin account may start.";
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+    const login_base: []const u8 = if (cmd == .start) (if (cf_oauth.resolveToken(app, uid, arena_state.allocator())) |cf| cf.base_url else "") else "";
+    return sched.loopCommand(app, uid, conv, cmd, .{
+        .base_url = trio.coding.base_url,
+        .model = trio.coding.model,
+        .api_key = schedKeyToStore(trio.coding.base_url, trio.coding.key, login_base),
+        .think_base_url = trio.thinking.base_url,
+        .think_model = trio.thinking.model,
+        .think_api_key = schedKeyToStore(trio.thinking.base_url, trio.thinking.key, login_base),
+        .prompt_base_url = trio.prompting.base_url,
+        .prompt_model = trio.prompting.model,
+        .prompt_api_key = schedKeyToStore(trio.prompting.base_url, trio.prompting.key, login_base),
+        .fast = fast,
+    }, buf);
 }
 
 /// schedule_task — the veil creates a scheduled task straight from conversation ("do X every morning at 9").
