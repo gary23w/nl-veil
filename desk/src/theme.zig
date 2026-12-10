@@ -357,6 +357,11 @@ pub fn loadThemesJson(gpa: std.mem.Allocator, io: std.Io, data_dir: []const u8) 
     applyIndex(cur_theme);
 }
 
+/// Scrollbar opacity, shared by every bar in the desk: at rest a bar is ~95% transparent, a hint at the edge
+/// that never fogs the text under it; under the cursor or while dragged it firms up enough to aim at.
+pub const SB_IDLE_A: u8 = 13;
+pub const SB_HOT_A: u8 = 90;
+
 pub fn withAlpha(c: Color, a: u8) Color {
     return .{ .r = c.r, .g = c.g, .b = c.b, .a = a };
 }
@@ -1046,16 +1051,33 @@ pub fn buttonGhost(r: Rect, label: [:0]const u8, accent: Color, enabled: bool) b
     return buttonEx(r, label, accent, enabled, .ghost);
 }
 
+pub const CaretDir = enum { left, right, up, down };
+
+/// A smooth caret (the arrow on chevrons, dropdowns and expanders), centred on (cx, cy), `size` px tall for a
+/// left/right caret (wide for up/down). The window has no MSAA, so a bare drawLineEx stair-steps at these
+/// sizes; this draws a faint wide pass under the stroke to soften its edges and rounds the ends and the tip.
+pub fn caret(cx: f32, cy: f32, dir: CaretDir, size: f32, color: Color) void {
+    const h = size / 2; // half the long side
+    const d = size / 4; // half the depth
+    const pts: [3]rl.Vector2 = switch (dir) {
+        .right => .{ .{ .x = cx - d, .y = cy - h }, .{ .x = cx + d, .y = cy }, .{ .x = cx - d, .y = cy + h } },
+        .left => .{ .{ .x = cx + d, .y = cy - h }, .{ .x = cx - d, .y = cy }, .{ .x = cx + d, .y = cy + h } },
+        .down => .{ .{ .x = cx - h, .y = cy - d }, .{ .x = cx, .y = cy + d }, .{ .x = cx + h, .y = cy - d } },
+        .up => .{ .{ .x = cx - h, .y = cy + d }, .{ .x = cx, .y = cy - d }, .{ .x = cx + h, .y = cy + d } },
+    };
+    const w: f32 = 1.6;
+    const soft = withAlpha(color, @intFromFloat(@as(f32, @floatFromInt(color.a)) * 0.3));
+    rl.drawLineEx(pts[0], pts[1], w + 1.4, soft);
+    rl.drawLineEx(pts[1], pts[2], w + 1.4, soft);
+    rl.drawLineEx(pts[0], pts[1], w, color);
+    rl.drawLineEx(pts[1], pts[2], w, color);
+    for (pts) |p| rl.drawCircleV(p, w / 2, color);
+}
+
 pub fn chevron(r: Rect, points_right: bool, label: []const u8) bool {
     const hot = mouse.over(r) and !clicks_blocked;
     if (hot) wantCursor(.pointing_hand);
-    const color = if (hot) blue else fg_dim;
-    const x = r.x + r.width / 2;
-    const y = r.y + r.height / 2;
-    const dx: f32 = if (points_right) 2.5 else -2.5;
-    const tip_point = rl.Vector2{ .x = x + dx, .y = y };
-    rl.drawLineEx(.{ .x = x - dx, .y = y - 4 }, tip_point, 1.5, color);
-    rl.drawLineEx(tip_point, .{ .x = x - dx, .y = y + 4 }, 1.5, color);
+    caret(r.x + r.width / 2, r.y + r.height / 2, if (points_right) .right else .left, 10, if (hot) blue else fg_dim);
     const activated = kbRegister(r, label, "button");
     return !clicks_blocked and (activated or (hot and rl.isMouseButtonPressed(.left)));
 }
@@ -1071,10 +1093,7 @@ pub fn chatStarter(r: Rect, label: [:0]const u8, description: []const u8) bool {
     const label_y = r.y + (r.height - textH(14) - textH(12) - 3) / 2;
     textClip(label, text_x, @intFromFloat(label_y), 14, fg, text_w);
     textClip(description, text_x, @intFromFloat(label_y + textH(14) + 3), 12, fg_dim, text_w);
-    const x = r.x + r.width - 11;
-    const y = r.y + r.height / 2;
-    rl.drawLineEx(.{ .x = x - 4, .y = y - 4 }, .{ .x = x, .y = y }, 1.5, blue);
-    rl.drawLineEx(.{ .x = x, .y = y }, .{ .x = x - 4, .y = y + 4 }, 1.5, blue);
+    caret(r.x + r.width - 13, r.y + r.height / 2, .right, 9, blue);
     if (hot and !clicks_blocked) wantCursor(.pointing_hand);
     return kbRegister(r, label, "button") or (hot and rl.isMouseButtonPressed(.left) and !clicks_blocked);
 }
@@ -1203,8 +1222,8 @@ pub fn cycle(r: Rect, label: [:0]const u8, value: [:0]const u8, focused: bool) i
     textClip(value, @intFromFloat(r.x + 12), @intFromFloat(r.y + 22), 14, fg, @intFromFloat(r.width - 48));
     // chevrons
     const hot = mouse.over(r);
-    text(z("<", .{}), @intFromFloat(r.x + r.width - 36), @intFromFloat(r.y + (r.height - textH(14)) / 2), 14, if (hot) blue else comment);
-    text(z(">", .{}), @intFromFloat(r.x + r.width - 18), @intFromFloat(r.y + (r.height - textH(14)) / 2), 14, if (hot) blue else comment);
+    caret(r.x + r.width - 31, r.y + r.height / 2, .left, 9, if (hot) blue else comment);
+    caret(r.x + r.width - 14, r.y + r.height / 2, .right, 9, if (hot) blue else comment);
     if (!hot) return 0;
     wantCursor(.pointing_hand);
     if (rl.isMouseButtonPressed(.left)) return 1;

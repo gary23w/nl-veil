@@ -53,12 +53,67 @@ fn notify(text: []const u8) void {
 /// failed call decides to go again (complete, chatTemp). A blocking request already in flight still runs to its own
 /// end; a streamed one is killed by its caller's should_abort, as before.
 fn stopRequested() bool {
+    if (workers_ai_input_exhausted) return true;
     return if (retry_abort) |f| f() else false;
 }
 
 /// What a call refused because its turn was stopped answers with (ok=false). post() returns it before anything is
 /// written or dialed. The engine reads a Stop off control.jsonl itself; this text is for the llm frame and the log.
 pub const STOPPED = "stopped: the turn was stopped before this request was sent";
+
+pub const WORKERS_AI_INPUT_LIMIT = "Workers AI input budget reached. The turn stopped before sending another model request.";
+threadlocal var workers_ai_input_left: ?usize = null;
+threadlocal var workers_ai_input_exhausted = false;
+
+pub fn setWorkersAiInputBudget(bytes: ?usize) void {
+    workers_ai_input_left = bytes;
+    workers_ai_input_exhausted = false;
+}
+
+pub fn workersAiInputExhausted() bool {
+    return workers_ai_input_exhausted;
+}
+
+pub fn isWorkersAiEndpoint(url: []const u8) bool {
+    const prefix = "https://api.cloudflare.com/client/v4/accounts/";
+    const trimmed = std.mem.trim(u8, url, " \t\r\n");
+    if (!std.mem.startsWith(u8, trimmed, prefix)) return false;
+    const suffix = trimmed[prefix.len..];
+    const account_end = std.mem.indexOfScalar(u8, suffix, '/') orelse return false;
+    const path = suffix[account_end..];
+    return account_end > 0 and (std.mem.eql(u8, path, "/ai/v1") or std.mem.startsWith(u8, path, "/ai/v1/"));
+}
+
+// Reserve the serialized input before dispatch, including paid retries and interrupted streams.
+fn reserveWorkersAiInput(url: []const u8, bytes: usize) bool {
+    const left = workers_ai_input_left orelse return true;
+    if (!isWorkersAiEndpoint(url)) return true;
+    if (workers_ai_input_exhausted or bytes > left) {
+        workers_ai_input_exhausted = true;
+        return false;
+    }
+    workers_ai_input_left = left - bytes;
+    return true;
+}
+
+test "Workers AI retries share a turn budget and other endpoints do not use it" {
+    const base = "https://api.cloudflare.com/client/v4/accounts/test/ai/v1";
+    setWorkersAiInputBudget(10);
+    defer setWorkersAiInputBudget(null);
+
+    try std.testing.expect(isWorkersAiEndpoint(base ++ "/"));
+    try std.testing.expect(!isWorkersAiEndpoint("https://api.cloudflare.com/client/v4/accounts/test"));
+    try std.testing.expect(reserveWorkersAiInput(base ++ "/chat/completions", 6));
+    try std.testing.expect(reserveWorkersAiInput("http://127.0.0.1:8791/v1/chat/completions", 100));
+    try std.testing.expect(reserveWorkersAiInput(base ++ "/responses", 4));
+    try std.testing.expect(!reserveWorkersAiInput(base ++ "/chat/completions", 1));
+    try std.testing.expect(workersAiInputExhausted());
+    try std.testing.expect(stopRequested());
+
+    setWorkersAiInputBudget(10);
+    try std.testing.expect(!workersAiInputExhausted());
+    try std.testing.expect(reserveWorkersAiInput(base ++ "/chat/completions", 10));
+}
 
 /// The head of the last error this thread's client produced, for the llm frame of a failed call. The frame
 /// carried only ok=false, and a desk-hosted server has no captured stderr, so a swallowed auxiliary failure
@@ -2172,6 +2227,7 @@ fn post(gpa: std.mem.Allocator, io: std.Io, run_dir: []const u8, tag: []const u8
 }
 
 fn postUrl(gpa: std.mem.Allocator, io: std.Io, run_dir: []const u8, tag: []const u8, url: []const u8, key: []const u8, body: []const u8, local: bool, budget_tokens: u32) Reply {
+    if (!reserveWorkersAiInput(url, body.len)) return err(gpa, WORKERS_AI_INPUT_LIMIT);
     // Loopback plain-http (a local Ollama): in-process socket. No curl child, none of the scratch files
     // below — the key and body never touch disk or an argv on this path. Mirrors curl semantics: any HTTP
     // status with a body is returned ok=true (callers parse {"error":...} out of the JSON).
@@ -5288,6 +5344,7 @@ fn streamAttempt(
             std.fmt.allocPrint(gpa, "{{\"model\":\"{s}\",\"messages\":[{s}],\"stream\":true,\"stream_options\":{{\"include_usage\":true}}{s}{s}{s},\"max_tokens\":{d}}}", .{ model, hosted_msgs, temp_frag, think_frag, effort_frag, mt })) catch return null;
     };
     defer gpa.free(body);
+    if (!reserveWorkersAiInput(url, body.len)) return stepErr(gpa, WORKERS_AI_INPUT_LIMIT);
 
     // The key rides the config curl reads from its stdin once it runs (keyToCurl), never a file, as in postUrl. A key
     // curl's config cannot carry — one that could add curl an option of its own (chatCfg), or one too long for the

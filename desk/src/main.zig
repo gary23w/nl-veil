@@ -2354,7 +2354,8 @@ fn drawLlmTable(store: *Store, r: t.Rect) void {
         const thumb_h = @max(24.0, visible_h * (visible_h / content_h));
         const travel = visible_h - thumb_h;
         const ty = top + (ui.llm_scroll / max_scroll) * travel;
-        t.panel(.{ .x = r.x + r.width - 5, .y = ty, .width = 4, .height = thumb_h }, t.fg_dim);
+        const sb_thumb = t.Rect{ .x = r.x + r.width - 5, .y = ty, .width = 4, .height = thumb_h };
+        t.panel(sb_thumb, t.withAlpha(t.fg_dim, if (t.hovering(sb_thumb)) t.SB_HOT_A else t.SB_IDLE_A));
     }
 }
 
@@ -3200,7 +3201,7 @@ fn drawMicroConsole(store: *Store, r: t.Rect, ai: bool, scroll: []const u8, busy
         const track_h = inner.height;
         const thumb_h = @max(14, track_h * @as(f32, @floatFromInt(vis_rows)) / @as(f32, @floatFromInt(total)));
         const frac = @as(f32, @floatFromInt(first)) / @as(f32, @floatFromInt(total - vis_rows));
-        rl.drawRectangleRec(.{ .x = body.x + body.width - 6, .y = inner.y + frac * (track_h - thumb_h), .width = 3, .height = thumb_h }, t.withAlpha(tc.dim, 170));
+        rl.drawRectangleRec(.{ .x = body.x + body.width - 6, .y = inner.y + frac * (track_h - thumb_h), .width = 3, .height = thumb_h }, t.withAlpha(tc.dim, t.SB_IDLE_A));
     }
     rl.endScissorMode();
 
@@ -4784,7 +4785,8 @@ fn renderTable(view: t.Rect, y0: f32, rows: []const []const u8, fsz: i32, draw: 
     // horizontal scrollbar under the table (draw pass, overflow + on-screen only) — click/drag the track to pan
     if (draw and h_over and tbl_visible) {
         const track = t.Rect{ .x = view.x + 8, .y = yy + 1, .width = view.width - 16, .height = 6 };
-        t.panel(track, t.withAlpha(t.border, 120));
+        const h_hot = t.hovering(track);
+        if (h_hot) t.panel(track, t.withAlpha(t.border, t.SB_IDLE_A));
         const thumb_w = @max(28.0, track.width * (inner_px / natural_px));
         const travel = track.width - thumb_w;
         if (rl.isMouseButtonPressed(.left) and t.hovering(track)) ui.tbl_hgrab = tbl_id;
@@ -4797,7 +4799,7 @@ fn renderTable(view: t.Rect, y0: f32, rows: []const []const u8, fsz: i32, draw: 
         if (hoff < 0) hoff = 0;
         if (hoff > hmax) hoff = hmax;
         const hx = if (hmax > 0) track.x + (hoff / hmax) * travel else track.x;
-        t.panel(.{ .x = hx, .y = track.y, .width = thumb_w, .height = track.height }, t.fg_dim);
+        t.panel(.{ .x = hx, .y = track.y, .width = thumb_w, .height = track.height }, t.withAlpha(t.fg_dim, if (h_hot) t.SB_HOT_A else t.SB_IDLE_A));
         if (off_ptr) |p| p.* = hoff; // persist the (possibly dragged / clamped) offset
     }
     yy += hbar_h;
@@ -5262,8 +5264,8 @@ fn vScrollbarDraw(view: t.Rect, content_h: f32, offset: f32, drag: bool) void {
     const track = vScrollbarTrack(view);
     const th = sbThumb(track.height, view.height, content_h, offset);
     const hot = drag or t.hovering(track);
-    t.panel(track, t.withAlpha(t.border, 70));
-    t.panel(.{ .x = track.x, .y = track.y + th.y, .width = track.width, .height = th.h }, t.withAlpha(t.fg_dim, if (hot) 210 else 120));
+    if (hot) t.panel(track, t.withAlpha(t.border, t.SB_IDLE_A)); // the lane shows only while it is being aimed at
+    t.panel(.{ .x = track.x, .y = track.y + th.y, .width = track.width, .height = th.h }, t.withAlpha(t.fg_dim, if (hot) t.SB_HOT_A else t.SB_IDLE_A));
 }
 
 /// Input + draw in one call, for a surface that handles nothing else under the bar (the transcript's input
@@ -6433,7 +6435,7 @@ fn drawChatCenter(store: *Store, r: t.Rect, tabs: t.Rect, msgs: []const store_mo
         const hot = pick and t.hovering(anchor);
         const can_toggle = ui.open_dd == .none or open;
         t.textClip(label, @intFromFloat(model_x), meta_y, 12, if (open or (hot and can_toggle)) t.blue else t.fg_dim, @intFromFloat(@max(1, lw - (if (pick) @as(f32, 16) else 0))));
-        if (pick and lw > 24) t.text(t.z("v", .{}), @intFromFloat(model_x + lw - 9), meta_y, 12, if (open or (hot and can_toggle)) t.blue else t.comment);
+        if (pick and lw > 24) t.caret(model_x + lw - 6, @as(f32, @floatFromInt(meta_y)) + t.textH(12) / 2, if (open) .up else .down, 8, if (open or (hot and can_toggle)) t.blue else t.comment);
         if (hot and can_toggle) t.wantCursor(.pointing_hand);
         if (hot and can_toggle and rl.isMouseButtonPressed(.left)) {
             ui.open_dd = if (open) .none else .chat_model;
@@ -6706,7 +6708,8 @@ fn drawChatMetrics(store: *Store, r: t.Rect) void {
         const thumb_h = @max(24.0, visible_h * (visible_h / content_h));
         const travel = visible_h - thumb_h;
         const ty = top + (ui.metrics_scroll / max_scroll) * travel;
-        t.panel(.{ .x = r.x + r.width - 5, .y = ty, .width = 4, .height = thumb_h }, t.fg_dim);
+        const sb_thumb = t.Rect{ .x = r.x + r.width - 5, .y = ty, .width = 4, .height = thumb_h };
+        t.panel(sb_thumb, t.withAlpha(t.fg_dim, if (t.hovering(sb_thumb)) t.SB_HOT_A else t.SB_IDLE_A));
     }
 }
 
@@ -7345,7 +7348,7 @@ fn selector(r: t.Rect, label: [:0]const u8, value: []const u8, kind: DdKind) voi
     t.panelBordered(r, if (hot and !open) t.bg_hl else t.bg, if (open) t.blue else if (hot) t.fg_dim else t.border);
     t.text(label, @intFromFloat(r.x + 12), @intFromFloat(r.y + 7), 11, t.comment);
     t.textClip(value, @intFromFloat(r.x + 12), @intFromFloat(r.y + 6 + t.textH(11) + 4), 14, t.fg, @intFromFloat(r.width - 34));
-    t.text(t.z("v", .{}), @intFromFloat(r.x + r.width - 22), @intFromFloat(r.y + (r.height - t.textH(13)) / 2), 13, if (open or hot) t.blue else t.comment);
+    t.caret(r.x + r.width - 17, r.y + r.height / 2, if (open) .up else .down, 9, if (open or hot) t.blue else t.comment);
     // While any dropdown list is open, only its own anchor may toggle; this prevents list clicks from
     // leaking through to a selector drawn underneath the list in the same frame.
     const can_toggle = ui.open_dd == .none or open;
@@ -7549,7 +7552,7 @@ fn drawList(anchor: t.Rect, labels: []const []const u8, current: usize) ?usize {
         const track_h = lr.height - 8;
         const thumb_h = @max(12.0, track_h * @as(f32, @floatFromInt(vis)) / @as(f32, @floatFromInt(total)));
         const thumb_y = lr.y + 4 + (track_h - thumb_h) * (ui.dd_scroll / @as(f32, @floatFromInt(total - vis)));
-        t.fillRect(@intFromFloat(lr.x + lr.width - 5), @intFromFloat(thumb_y), 3, @intFromFloat(thumb_h), t.comment);
+        t.fillRect(@intFromFloat(lr.x + lr.width - 5), @intFromFloat(thumb_y), 3, @intFromFloat(thumb_h), t.withAlpha(t.comment, if (t.hovering(lr)) t.SB_HOT_A else t.SB_IDLE_A));
     }
     // click outside the list AND its anchor button closes it
     if (rl.isMouseButtonPressed(.left) and !t.hovering(lr) and !t.hovering(anchor)) ui.open_dd = .none;
@@ -8849,7 +8852,8 @@ fn drawChatFiles(store: *Store, r: t.Rect) void {
     // horizontal scrollbar — click / drag the track to pan (the discoverable control for long lines)
     if (h_over) {
         const track = t.Rect{ .x = view.x, .y = view.y + view.height - 7, .width = view.width - 2, .height = 6 };
-        t.panel(track, t.withAlpha(t.border, 120));
+        const h_hot = t.hovering(track);
+        if (h_hot) t.panel(track, t.withAlpha(t.border, t.SB_IDLE_A));
         const thumb_w = @max(28.0, track.width * (view.width / content_w));
         const travel = track.width - thumb_w;
         if (rl.isMouseButtonPressed(.left) and t.hovering(track)) ui.chat_file_hgrab = true;
@@ -8860,7 +8864,7 @@ fn drawChatFiles(store: *Store, r: t.Rect) void {
         }
         if (t.hovering(track)) t.wantCursor(.pointing_hand);
         const hx = if (hmax > 0) track.x + (ui.chat_file_hscroll / hmax) * travel else track.x;
-        t.panel(.{ .x = hx, .y = track.y, .width = thumb_w, .height = track.height }, t.fg_dim);
+        t.panel(.{ .x = hx, .y = track.y, .width = thumb_w, .height = track.height }, t.withAlpha(t.fg_dim, if (h_hot) t.SB_HOT_A else t.SB_IDLE_A));
     }
     if (ui.chat_file_hscroll < 0) ui.chat_file_hscroll = 0;
     if (ui.chat_file_hscroll > hmax) ui.chat_file_hscroll = hmax;
@@ -9060,7 +9064,7 @@ fn drawTotConsole(r: t.Rect, evs: []const tots.Ev) void {
                         if (rl.isMouseButtonPressed(.left)) clicked = e.seq;
                     }
                     if (e.round >= 0) t.textMono(t.z("r{d}", .{e.round}), @intFromFloat(r.x + 10), @intFromFloat(yy), fsz, t.comment);
-                    if (can_open) t.textMono(if (open) t.z("v", .{}) else t.z(">", .{}), @intFromFloat(mark_x), @intFromFloat(yy), fsz, if (hot) t.blue else t.comment);
+                    if (can_open) t.caret(mark_x + 4, yy + t.textH(fsz) / 2, if (open) .down else .right, 8, if (hot) t.blue else t.comment);
                     t.textMonoClip(e.labelStr(), @intFromFloat(label_x), @intFromFloat(yy), fsz, if (e.ok) kindColor(e.kindStr()) else t.red, @intFromFloat(text_x - label_x - 6));
                     t.textMonoClip(line, @intFromFloat(text_x), @intFromFloat(yy), fsz, if (e.ok) t.fg else t.red, @intFromFloat(text_w));
                 } else {

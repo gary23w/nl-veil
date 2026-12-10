@@ -145,6 +145,11 @@ const LOOP_STOP_NOTE = "[engine: this turn was cut short by the loop guard — t
 /// MILLION input tokens in a single turn, roughly 4.5x this. Set to 0 to disable (NL_TURN_TOKEN_CEILING=0).
 const TURN_TOKEN_CEILING_DEFAULT: u64 = 400_000;
 
+// Keep the Workers AI request budget across every segment of a turn, including auxiliary calls and retries.
+const WORKERS_AI_TURN_BYTES: usize = 1536 * 1024;
+/// The step a resume carries when an armed loop's turn stopped on its budget rather than choosing a step itself.
+const BUDGET_RESUME_STEP = "carry on toward the goal from where the previous turn stopped";
+
 /// How many times one turn may cross the spend ceiling and KEEP GOING before it settles for the human.
 ///
 /// The ceiling used to end the turn outright, which is correct about the spend and wrong about the work: the
@@ -3033,6 +3038,9 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
     // USAGE: snapshot the process token counters BEFORE any LLM work (plan decomposition, history summary, drive,
     // reflect, the agentic loop) — finishTurn emits the delta as this turn's usage at every completion path.
     const usage_t0 = llm.tokensSnapshot();
+    const workers_ai_turn_bytes = envUsize(environ, "NL_WORKERS_AI_TURN_BYTES", WORKERS_AI_TURN_BYTES);
+    llm.setWorkersAiInputBudget(if (workers_ai_turn_bytes == 0) null else workers_ai_turn_bytes);
+    defer llm.setWorkersAiInputBudget(null);
 
     // GOAL MODE state for this turn. A goal drives the loop on the turn that starts it, on `/goal resume`, on a
     // continuation ("continue", the desk's auto-loop kick) and in the afk tier. Any OTHER message runs as an
@@ -3076,6 +3084,10 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
             finishTurn(app, conv_dir, usage_t0);
             return;
         }
+        // A message the user typed cancels a pending auto-loop resume here: a resume landing later would post a
+        // step the conversation has moved past. Anything the scheduler sent (a watch tick, the resume) does not.
+        if (!loop_mod.fromScheduler(user_text_in) and sched.cancelResume(app, uid, conv))
+            emitKV(app, conv_dir, "status", "text", "a pending auto-loop resume was cancelled: this message takes the conversation from here");
     }
     // The afk tier IS a forever goal now: with none stored, the conversation's first message becomes one, so the
     // run-until-stopped promise holds and afk gains the iteration log and the measurement.
@@ -3986,6 +3998,11 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
     // carries across turns; afk's "DONE is never accepted" would otherwise make achieved unreachable).
     const afk = if (goal_on) goal_state.g.?.forever else loop >= LOOP_AFK;
     const persist = afk or goal_on; // a finished plan does not end these: the loop goes on free-form
+    // AUTO-LOOP HANDOFF (loop.zig): may this turn park its work in a resume tick (a WAIT verdict, a budget stop)?
+    // Only an armed loop, in an admin's conversation (the scheduler sends ticks for admins only), and never from
+    // inside a scheduled run, whose outcome is recorded when its own turn ends.
+    const may_handoff = armed and is_admin and sched_task == null;
+    const handoff_tier: u8 = if (afk) LOOP_AFK else LOOP_ON;
     // MID-TURN COURSE CHECK, on for the runs where drift is expensive: an armed loop (up to 30 steps, or
     // unbounded in afk) or a plan walking its board. A plain 6-step turn is short enough that the user is
     // still watching and is the correction, so it does not pay for a reviewer. NL_CHAT_COURSE=0 disables.
@@ -4326,6 +4343,19 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
                     emitAssistant(app, conv_dir, shown);
                     fam_turn.note(gpa, shown);
                 }
+                if (llm.workersAiInputExhausted()) {
+                    appendMsg(app, conv_dir, "system", llm.WORKERS_AI_INPUT_LIMIT, "engine", nowSecs(app.io));
+                    emitEngineNote(app, conv_dir, llm.WORKERS_AI_INPUT_LIMIT);
+                    // The budget bounds ONE turn's spend, and it stays that. An armed loop's work is not over,
+                    // though: hand it to a new turn with a fresh budget, a minute from now, instead of letting it die.
+                    if (may_handoff and !stopRequestedSince(app, conv_dir, steer_cursor))
+                        _ = autoLoopHandoff(app, uid, conv, conv_dir, goal_text, user_text, BUDGET_RESUME_STEP, loop_mod.MIN_S, handoff_tier, .budget, trio, fast);
+                    salvageSteers(app, conv_dir, &steer_cursor);
+                    gpa.free(inner.content);
+                    gpa.free(inner.engine_note);
+                    finishTurn(app, conv_dir, usage_t0);
+                    return;
+                }
                 // DECLINED with nothing of the turn left to set aside (InnerResult.declined): say what happened, in the
                 // engine's voice, and end - neither the spend ceiling's roll nor its note, which would name the wrong cause.
                 if (inner.declined) {
@@ -4383,6 +4413,9 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
                     }
                     appendMsg(app, conv_dir, "system", NET_CEILING_NOTE, "engine", nowSecs(app.io));
                     emitEngineNote(app, conv_dir, NET_CEILING_NOTE);
+                    // the spend ceiling's continues are used up for this turn; an armed loop goes on in a new one
+                    if (may_handoff and !stopRequestedSince(app, conv_dir, steer_cursor))
+                        _ = autoLoopHandoff(app, uid, conv, conv_dir, goal_text, user_text, BUDGET_RESUME_STEP, loop_mod.MIN_S, handoff_tier, .budget, trio, fast);
                     gpa.free(inner.content);
                     gpa.free(inner.engine_note);
                     finishTurn(app, conv_dir, usage_t0);
@@ -4934,7 +4967,13 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
         var goal_qbuf: [6400]u8 = undefined;
         const goal_log: []u8 = if (goal_on) goal_mod.logTail(gpa, app.io, conv_dir, 14) else &[_]u8{};
         defer if (goal_log.len > 0) gpa.free(goal_log);
-        http.jstr(gpa, &lq, if (goal_on) goal_mod.pickQuestion(&goal_qbuf, goal_state.g.?, goal_log, LOOP_MEMORY_RULE) else if (afk) LOOP_QUESTION_AFK else LOOP_QUESTION) catch break :outer;
+        // AUTO-LOOP HANDOFF: an armed loop may also answer WAIT (loop.WAIT_CLAUSE), which parks the work in a resume
+        // tick instead of ending idle or spinning on checks. Only where a resume can run: an admin's own
+        // conversation (the scheduler sends ticks for admins only), never inside a scheduled run.
+        const question: []const u8 = if (goal_on) goal_mod.pickQuestion(&goal_qbuf, goal_state.g.?, goal_log, LOOP_MEMORY_RULE) else if (afk) LOOP_QUESTION_AFK else LOOP_QUESTION;
+        const with_wait: ?[]u8 = if (may_handoff) (std.mem.concat(gpa, u8, &.{ question, loop_mod.WAIT_CLAUSE }) catch null) else null;
+        defer if (with_wait) |w| gpa.free(w);
+        http.jstr(gpa, &lq, with_wait orelse question) catch break :outer;
         lq.append(gpa, '}') catch break :outer;
         const loop_cm = meterBegin(app.io);
         announcePhase(app, "loop");
@@ -4946,6 +4985,14 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
         // A failed/empty drive inference always ends the turn (even afk — we can't determine a next step, and a
         // dead backend would spin). Otherwise decide by loop mode.
         if (!next.ok or trimmed.len == 0) break :outer;
+        // WAIT: the next step depends on something outside this conversation. Hand it to a resume tick and end the
+        // turn; a refused handoff ends the turn too (the note says why), as an idle loop would have.
+        if (may_handoff) if (loop_mod.parseWait(trimmed)) |w| {
+            _ = autoLoopHandoff(app, uid, conv, conv_dir, goal_text, user_text, w.step, w.secs, handoff_tier, .wait, trio, fast);
+            salvageSteers(app, conv_dir, &steer_cursor);
+            finishTurn(app, conv_dir, usage_t0);
+            return;
+        };
         // A MEMORY DIRECTIVE IS NEVER A DRIVE STEP. REMEMBER:/FORGET: lines are applied by the engine the moment
         // the assistant writes them (the settle path above), and the store is the engine's file, not a deliverable.
         // A picker that names one is saying either "that change was not recorded" or — far more often — that it
@@ -6628,6 +6675,7 @@ fn continuationShaped(text: []const u8) bool {
     const t = std.mem.trim(u8, text, " \r\n\t");
     if (t.len == 0) return true;
     if (std.mem.startsWith(u8, t, "Auto-loop armed")) return true;
+    if (std.mem.startsWith(u8, t, loop_mod.RESUME_HEAD)) return true; // an auto-loop resuming after a wait or a budget stop
     if (t.len > 80) return false;
     var lb: [80]u8 = undefined;
     const lower = std.ascii.lowerString(&lb, t);
@@ -11489,8 +11537,15 @@ fn loopCommandReply(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, fast
     if (!is_admin) return "Loop mode sends unattended turns, which only the admin account may start.";
     var arena_state = std.heap.ArenaAllocator.init(app.gpa);
     defer arena_state.deinit();
-    const login_base: []const u8 = if (cmd == .start) (if (cf_oauth.resolveToken(app, uid, arena_state.allocator())) |cf| cf.base_url else "") else "";
-    return sched.loopCommand(app, uid, conv, cmd, .{
+    const prov: sched.LoopProvider = if (cmd == .start) loopProvider(app, uid, trio, fast, arena_state.allocator()) else .{};
+    return sched.loopCommand(app, uid, conv, cmd, prov, buf);
+}
+
+/// The provider an unattended loop tick runs on: this turn's trio, with the Cloudflare login's token never written
+/// to disk (schedKeyToStore), and this turn's fast choice.
+fn loopProvider(app: *App, uid: u64, trio: ModelTrio, fast: bool, arena: std.mem.Allocator) sched.LoopProvider {
+    const login_base: []const u8 = if (cf_oauth.resolveToken(app, uid, arena)) |cf| cf.base_url else "";
+    return .{
         .base_url = trio.coding.base_url,
         .model = trio.coding.model,
         .api_key = schedKeyToStore(trio.coding.base_url, trio.coding.key, login_base),
@@ -11501,7 +11556,40 @@ fn loopCommandReply(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, fast
         .prompt_model = trio.prompting.model,
         .prompt_api_key = schedKeyToStore(trio.prompting.base_url, trio.prompting.key, login_base),
         .fast = fast,
-    }, buf);
+    };
+}
+
+/// AUTO-LOOP HANDOFF (loop.zig): park this armed turn's work in a one-tick resume loop and say so in the
+/// engine's voice. `why` = .wait when the drive verdict answered WAIT, .budget when the turn ran out of input
+/// budget. Returns false when the handoff was refused (a /loop watch is running, the chain hit its cap, the file
+/// could not be written): the caller then ends the turn as it did before, and the refusal is in the note.
+fn autoLoopHandoff(app: *App, uid: u64, conv: []const u8, conv_dir: []const u8, goal_text: []const u8, user_text: []const u8, step: []const u8, secs: i64, tier: u8, why: loop_mod.Why, trio: ModelTrio, fast: bool) bool {
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+    const prov = loopProvider(app, uid, trio, fast, arena_state.allocator());
+    const chained = std.mem.startsWith(u8, std.mem.trimStart(u8, user_text, " \r\n\t"), loop_mod.RESUME_HEAD);
+    var nb: [700]u8 = undefined;
+    var db: [48]u8 = undefined;
+    switch (sched.loopHandoff(app, uid, conv, goal_text, step, secs, tier, why, chained, prov)) {
+        .ok => |h| {
+            const note = std.fmt.bufPrint(&nb, "engine: the auto-loop {s} and resumes in this conversation in {s} with: {s} (handoff {d} of {d} in a row). /loop shows it; /loop stop or any message you send cancels it.", .{
+                if (why == .wait) "is waiting" else "handed the rest of this work to a new turn, which starts with a fresh budget",
+                loop_mod.fmtDuration(&db, h.secs),
+                clipBytes(step, 300),
+                h.hops,
+                loop_mod.HOPS_MAX,
+            }) catch "engine: the auto-loop handed off and resumes in this conversation later. /loop shows it.";
+            appendMsg(app, conv_dir, "system", note, "engine", nowSecs(app.io));
+            emitEngineNote(app, conv_dir, note);
+            return true;
+        },
+        .refused => |r| {
+            const note = std.fmt.bufPrint(&nb, "engine: the auto-loop could not hand off ({s}). Say continue to go on.", .{r}) catch "engine: the auto-loop could not hand off. Say continue to go on.";
+            appendMsg(app, conv_dir, "system", note, "engine", nowSecs(app.io));
+            emitEngineNote(app, conv_dir, note);
+            return false;
+        },
+    }
 }
 
 /// schedule_task — the veil creates a scheduled task straight from conversation ("do X every morning at 9").
@@ -14312,7 +14400,13 @@ fn runInnerAgentic(
         // that stream their reasoning — eligible to report `streamed:true`. It stays 0, and the frame stays false, when completeStream fell back to a blocking
         // complete() or the reply carried no deltas at all: in either case there is no first byte we observed.
         chat_cm.fb_ms = sctx.fb_ms;
-        meterEnd(app, chat_cm, "chat", .coding, model, step.ok);
+        meterEnd(app, chat_cm, "chat", .coding, model, step.ok and !llm.workersAiInputExhausted());
+
+        if (llm.workersAiInputExhausted()) return .{
+            .outcome = .stopped,
+            .content = gpa.dupe(u8, last_content) catch empty,
+            .tools_ran = any_tool,
+        };
 
         // STOP DURING STREAMING: the abort hook killed the stream mid-generation. Commit the partial that already
         // streamed to the user (step.content) as the stopped narration and end the turn — don't fall through to
@@ -17817,6 +17911,7 @@ test "continuation-shaped turns: resume phrasings match, real instructions do no
     try std.testing.expect(continuationShaped(""));
     // the desk's auto-loop arm note is longer than the 80-byte gate — matched by its prefix
     try std.testing.expect(continuationShaped("Auto-loop armed: continue driving toward the goal — pick up the plan (or the last goal) where it left off."));
+    try std.testing.expect(continuationShaped(loop_mod.RESUME_HEAD ++ " re-run the CI check and read its result, then carry on toward the goal with everything else this long message says"));
     try std.testing.expect(!continuationShaped("add a login page with NextAuth and bcrypt"));
     try std.testing.expect(!continuationShaped("the feed pagination is broken — fix it, write tests for it, then redeploy the app to vercel"));
     // word boundary: head words embedded in bigger words are NOT continuations

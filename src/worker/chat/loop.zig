@@ -38,6 +38,20 @@ pub const LIFE_MAX_S: i64 = 90 * 86400;
 pub const FAILS_MAX: u32 = 3;
 
 pub const Status = enum { active, done, stopped, budget, expired, failed };
+/// Why an auto-loop handed off to a resume tick.
+pub const Why = enum { wait, budget };
+
+/// How a resume tick's message begins. The engine reads it as a continuation (continuationShaped) and never as a
+/// message the user typed, so it does not cancel the resume that sent it.
+pub const RESUME_HEAD = "[loop resume]";
+/// The head every message the scheduler sends starts with: a watch tick or a resume.
+pub const TICK_HEAD = "[loop ";
+/// Handoffs in a row one auto-loop chain may make before it stops and waits for the user.
+pub const HOPS_MAX: u32 = 8;
+/// What the drive question adds when the auto-loop may hand off a wait.
+pub const WAIT_CLAUSE = " If the next step can only be taken after something OUTSIDE this conversation finishes or changes " ++
+    "(a CI run, a deploy, a build on another machine, a reply), reply exactly `WAIT <minutes>m <the step to take then>` " ++
+    "instead: the engine pauses this loop and resumes it then. Never WAIT for work you can do now.";
 pub const Signal = enum { none, changed, quiet, done };
 
 /// One loop, exactly as stored. Every field has a default so an older or hand-edited file still parses.
@@ -60,6 +74,12 @@ pub const Loop = struct {
     last_signal: Signal = .none,
     last_note: []const u8 = "",
     fast: bool = false,
+    // AUTO-LOOP RESUME (see handoff): 0 = a /loop watch; 1 or 2 = one tick that resumes the auto-loop at that
+    // tier, written when a drive step had to wait or a turn ran out of budget
+    drive: u8 = 0,
+    goal: []const u8 = "", // the auto-loop's goal, carried across the handoffs of one chain
+    hops: u32 = 0, // handoffs in a row in this chain, counting this one
+    why: Why = .wait,
     // the provider the starting turn ran on, stored the way a scheduled task stores it (sched.Task)
     base_url: []const u8 = "",
     model: []const u8 = "",
@@ -228,6 +248,70 @@ pub fn parseCommand(text: []const u8, buf: []u8) Cmd {
     return .{ .start = s };
 }
 
+// ------------------------------------------------------------------------------------------ the auto-loop handoff
+
+pub const Wait = struct { secs: i64, step: []const u8 };
+
+/// A drive verdict of the form `WAIT 10m <step>` (also `WAIT 10 minutes: <step>`, `wait 2h - <step>`). null for
+/// anything else, and for a WAIT with no step: a pause with nothing to do after it is not a handoff. Pure.
+pub fn parseWait(text: []const u8) ?Wait {
+    const t = std.mem.trim(u8, text, " \r\n\t`*\"'");
+    if (t.len < 6 or !std.ascii.startsWithIgnoreCase(t, "WAIT") or t[4] != ' ') return null;
+    var it = std.mem.tokenizeAny(u8, t[5..], " \t");
+    const lead = it.next() orelse return null;
+    var unit: []const u8 = "";
+    var rest_at: usize = it.index;
+    if (std.ascii.isDigit(lead[lead.len - 1])) {
+        const mark = it.index;
+        if (it.next()) |w| {
+            const wt = std.mem.trimEnd(u8, w, ":,-");
+            if (isUnitWord(wt)) {
+                unit = wt;
+                rest_at = it.index;
+            } else it.index = mark;
+        }
+    }
+    const secs = parseDuration(std.mem.trimEnd(u8, lead, ":,-"), unit) orelse return null;
+    const step = std.mem.trim(u8, t[5..][rest_at..], " \t:-,");
+    if (step.len < 3) return null;
+    return .{ .secs = std.math.clamp(secs, MIN_S, MAX_S), .step = step };
+}
+
+pub const Handoff = union(enum) { ok: Loop, refused: []const u8 };
+
+/// The resume loop an auto-loop writes when it hands off, given the conversation's stored loop (`prev`, null when
+/// none) and whether THIS turn was itself started by a resume (`chained`). A user's own /loop watch is never
+/// replaced; a chain carries its goal and counts its hops, and stops at HOPS_MAX. String fields alias the
+/// arguments and `prev`. Pure.
+pub fn handoff(conv: []const u8, goal: []const u8, step: []const u8, secs: i64, tier: u8, why: Why, prev: ?Loop, chained: bool, now: i64) Handoff {
+    if (prev) |p| {
+        if (p.drive == 0 and p.status == .active) return .{ .refused = "this conversation has a /loop watch running, and a handoff would replace it" };
+    }
+    const carry = if (chained) (if (prev) |p| (if (p.drive > 0) p else null) else null) else null;
+    const hops: u32 = if (carry) |p| p.hops + 1 else 1;
+    if (hops > HOPS_MAX) return .{ .refused = "the auto-loop has handed off 8 times in a row" };
+    const delay = std.math.clamp(secs, MIN_S, MAX_S);
+    return .{ .ok = .{
+        .conv = conv,
+        .prompt = step,
+        .goal = if (carry) |p| (if (p.goal.len > 0) p.goal else goal) else goal,
+        .drive = if (tier == 0) 1 else tier,
+        .hops = hops,
+        .why = why,
+        .every_s = delay,
+        .max_runs = 1,
+        .created = now,
+        .expires = now + delay + LIFE_S,
+        .next_due = now + delay,
+        .delay_s = delay,
+    } };
+}
+
+/// Did this message come from the scheduler (a watch tick or a resume) rather than from the user? Pure.
+pub fn fromScheduler(text: []const u8) bool {
+    return std.mem.startsWith(u8, std.mem.trimStart(u8, text, " \r\n\t"), TICK_HEAD);
+}
+
 // ------------------------------------------------------------------------------------------ the pace
 
 /// The wait an interval or a self-paced loop starts from. Pure.
@@ -285,6 +369,7 @@ pub fn fmtDuration(buf: []u8, secs: i64) []const u8 {
 pub fn tickMessage(gpa: std.mem.Allocator, l: Loop) ?[]u8 {
     var out: std.ArrayListUnmanaged(u8) = .empty;
     var db: [48]u8 = undefined;
+    if (l.drive > 0) return resumeMessage(gpa, l);
     const ok = build: {
         out.print(gpa, "[loop tick {d}", .{l.runs + 1}) catch break :build false;
         if (l.max_runs > 0) out.print(gpa, " of {d}", .{l.max_runs}) catch break :build false;
@@ -315,6 +400,24 @@ pub fn tickMessage(gpa: std.mem.Allocator, l: Loop) ?[]u8 {
         return null;
     }
     return out.toOwnedSlice(gpa) catch null;
+}
+
+/// The message a resume tick posts: the step the auto-loop chose to take after its wait (or "carry on" after a
+/// budget stop), the goal it is working toward, and why it paused. gpa-owned; null only on OOM. Pure.
+fn resumeMessage(gpa: std.mem.Allocator, l: Loop) ?[]u8 {
+    var db: [48]u8 = undefined;
+    const why: []const u8 = switch (l.why) {
+        .wait => "The auto-loop in this conversation paused to wait",
+        .budget => "The previous turn reached its input budget and stopped; the auto-loop handed the work to this new turn",
+    };
+    return std.fmt.allocPrint(gpa,
+        \\{s} {s}
+        \\
+        \\--- LOOP CONTEXT (engine-authored) ---
+        \\{s} ({s}, handoff {d} of {d} in a row). The user did not type this message.
+        \\Goal: {s}
+        \\Do the step above now, using tools, then carry on toward the goal. What is already written to the workdir and said in this conversation is real: re-read it before redoing any of it.
+    , .{ RESUME_HEAD, l.prompt, why, fmtDuration(&db, l.every_s), l.hops, HOPS_MAX, if (l.goal.len > 0) clip(l.goal, 600) else "(the goal stated earlier in this conversation)" }) catch null;
 }
 
 /// Read the signal line out of a tick's answer: the LAST `LOOP:` in the reply that names a signal. An answer with
@@ -368,9 +471,10 @@ pub fn fold(l: *Loop, rep: Report, now: i64) ?Status {
         l.quiet = if (rep.signal == .quiet) l.quiet + 1 else 0;
     }
     var end: ?Status = null;
-    if (rep.answered and rep.signal == .done) end = .done;
+    if (rep.answered and (rep.signal == .done or l.drive > 0)) end = .done; // a resume is one tick: its turn carried on from there
     if (end == null and l.fails >= FAILS_MAX) end = .failed;
-    if (end == null and l.max_runs > 0 and l.runs >= l.max_runs) end = .budget;
+    // a resume's one tick is spent only by an answer (above): a turn that died retries, up to FAILS_MAX
+    if (end == null and l.drive == 0 and l.max_runs > 0 and l.runs >= l.max_runs) end = .budget;
     if (end == null and l.expires > 0 and now >= l.expires) end = .expired;
     if (end) |s| {
         l.status = s;
@@ -452,6 +556,8 @@ pub fn begin(conv: []const u8, s: Start, now: i64) Loop {
 
 /// Apply a non-start command to a stored loop. Returns false when the command changes nothing worth saving. Pure.
 pub fn apply(l: *Loop, cmd: Cmd, now: i64) bool {
+    // an auto-loop resume is one tick at a fixed time: it can be cancelled or sent now, never revived or retuned
+    if (l.drive > 0 and (cmd == .go_on or cmd == .every)) return false;
     switch (cmd) {
         .stop => {
             if (l.status != .active) return false; // a loop that already ended keeps the reason it ended
@@ -513,7 +619,7 @@ pub fn statusText(buf: []u8, l: Loop, now: i64) []const u8 {
     var ub: [460]u8 = undefined;
     var lb: [300]u8 = undefined;
     var pb: [96]u8 = undefined;
-    const pace: []const u8 = if (l.every_s > 0) (std.fmt.bufPrint(&pb, "every {s}", .{fmtDuration(&eb, l.every_s)}) catch "") else "self-paced";
+    const pace: []const u8 = if (l.drive > 0) "auto-loop resume" else if (l.every_s > 0) (std.fmt.bufPrint(&pb, "every {s}", .{fmtDuration(&eb, l.every_s)}) catch "") else "self-paced";
     const cap: []const u8 = if (l.max_runs > 0) (std.fmt.bufPrint(&mb, " of {d}", .{l.max_runs}) catch "") else "";
     const until: []const u8 = if (l.until.len > 0) (std.fmt.bufPrint(&ub, "\nEnds when: {s}", .{clip(l.until, 400)}) catch "") else "";
     const last: []const u8 = if (l.runs > 0 and !l.awaiting) (std.fmt.bufPrint(&lb, "\nLast tick: {s}{s}{s}", .{ signalWord(l.last_signal), if (l.last_note.len > 0) " - " else "", clip(l.last_note, 200) }) catch "") else "";
@@ -525,7 +631,11 @@ pub fn statusText(buf: []u8, l: Loop, now: i64) []const u8 {
     else
         (std.fmt.bufPrint(&wb, "\nNext tick in {s}; the loop lives another {s}.", .{ fmtDuration(&nb, @max(0, l.next_due - now)), fmtDuration(&xb, @max(0, l.expires - now)) }) catch "");
     // only offer what apply() will do from this state: a done loop is never resumed
-    const help: []const u8 = switch (l.status) {
+    // a resume is one tick at a fixed time: there is nothing to retune, and once it is over "continue" picks the work up
+    const help: []const u8 = if (l.drive > 0) switch (l.status) {
+        .active => "/loop stop cancels it (so does any message you send), /loop now sends it at once.",
+        else => "This resume is over. Say continue, with auto-loop on, to pick the work up.",
+    } else switch (l.status) {
         .active => "/loop stop ends it, /loop now ticks at once, /loop every 10m (or every auto) retunes it.",
         .done => "This loop is over. A new /loop <prompt> starts another.",
         else => "/loop resume continues it, /loop every 10m (or every auto) retunes it.",
@@ -731,6 +841,76 @@ test "loop: an asked interval is kept, a self-paced loop stretches while quiet a
     _ = fold(&l, .{ .answered = true, .signal = .quiet }, 1010);
     try tt.expectEqual(SELF_PACED_S * 4, l.delay_s);
     try tt.expectEqual(1000 + SELF_PACED_S * 4, l.next_due);
+}
+
+test "loop: a WAIT verdict parses to a clamped wait and a step; anything else, or a wait with nothing after it, is not one" {
+    const a = parseWait("WAIT 10m re-run the CI check and read its result").?;
+    try tt.expectEqual(@as(i64, 600), a.secs);
+    try tt.expectEqualStrings("re-run the CI check and read its result", a.step);
+    const b = parseWait("`wait 15 minutes: check the deploy log`").?;
+    try tt.expectEqual(@as(i64, 900), b.secs);
+    try tt.expectEqualStrings("check the deploy log", b.step);
+    try tt.expectEqual(MIN_S, parseWait("WAIT 5s poll the queue").?.secs); // under the floor rounds up
+    try tt.expectEqual(MAX_S, parseWait("WAIT 3d look again").?.secs); // over the ceiling is capped
+    try tt.expect(parseWait("WAIT 10m") == null); // nothing to do after it
+    try tt.expect(parseWait("WAIT for the build") == null); // no duration
+    try tt.expect(parseWait("DONE") == null);
+    try tt.expect(parseWait("Waiting is not needed, run the tests") == null);
+}
+
+test "loop: a handoff counts its chain, carries the goal, stops at the cap, and never replaces a user's watch" {
+    // first handoff of a chain
+    const h1 = handoff("c", "ship the release", "check CI", 600, 1, .wait, null, false, 1000).ok;
+    try tt.expectEqual(@as(u8, 1), h1.drive);
+    try tt.expectEqual(@as(u32, 1), h1.hops);
+    try tt.expectEqual(@as(u32, 1), h1.max_runs);
+    try tt.expectEqual(@as(i64, 1600), h1.next_due);
+    try tt.expectEqualStrings("ship the release", h1.goal);
+    // the resumed turn hands off again: same chain, the first goal is kept even though this turn's text differs
+    const h2 = handoff("c", "[loop resume] check CI ...", "check CI again", 300, 1, .wait, h1, true, 2000).ok;
+    try tt.expectEqual(@as(u32, 2), h2.hops);
+    try tt.expectEqualStrings("ship the release", h2.goal);
+    // a turn the user typed starts a new chain, whatever was stored
+    try tt.expectEqual(@as(u32, 1), handoff("c", "new goal", "x y z", 60, 1, .budget, h2, false, 3000).ok.hops);
+    // the cap
+    var last = h1;
+    last.hops = HOPS_MAX;
+    try tt.expect(handoff("c", "g", "s s s", 60, 1, .budget, last, true, 4000) == .refused);
+    // a user's /loop watch is left alone; a finished one may be replaced
+    var watch = begin("c", .{ .prompt = "check the deploy", .every_s = 300 }, 0);
+    try tt.expect(handoff("c", "g", "s s s", 60, 1, .wait, watch, false, 10) == .refused);
+    watch.status = .stopped;
+    try tt.expect(handoff("c", "g", "s s s", 60, 1, .wait, watch, false, 10) == .ok);
+    // afk is kept as the tier
+    try tt.expectEqual(@as(u8, 2), handoff("c", "g", "s s s", 60, 2, .wait, null, false, 10).ok.drive);
+}
+
+test "loop: a resume tick posts the step with the goal and ends after one answered tick; a failed one retries" {
+    const gpa = tt.allocator;
+    var l = handoff("c", "make every test pass", "run the suite again", 600, 1, .budget, null, false, 100).ok;
+    const m = tickMessage(gpa, l).?;
+    defer gpa.free(m);
+    try tt.expect(std.mem.startsWith(u8, m, RESUME_HEAD ++ " run the suite again"));
+    try tt.expect(fromScheduler(m));
+    try tt.expect(!fromScheduler("please run the suite"));
+    try tt.expect(std.mem.indexOf(u8, m, "Goal: make every test pass") != null);
+    try tt.expect(std.mem.indexOf(u8, m, "input budget") != null);
+    try tt.expect(std.mem.indexOf(u8, m, "handoff 1 of 8") != null);
+    try tt.expect(std.mem.indexOf(u8, m, "LOOP: CHANGED") == null); // a resume asks for no signal line
+    l.runs = 1;
+    l.last_fire = 700;
+    try tt.expectEqual(@as(?Status, null), fold(&l, .{}, 710)); // the turn produced nothing: retry, with back-off
+    try tt.expectEqual(@as(u32, 1), l.fails);
+    l.runs = 2;
+    try tt.expectEqual(@as(?Status, .done), fold(&l, .{ .answered = true }, 2000)); // it answered: the resume is spent
+    // it is never revived or retuned, and its status offers only what applies
+    l.status = .stopped;
+    try tt.expect(!apply(&l, .go_on, 2100));
+    try tt.expect(!apply(&l, .{ .every = 600 }, 2100));
+    var sb: [1024]u8 = undefined;
+    const st = statusText(&sb, l, 2100);
+    try tt.expect(std.mem.indexOf(u8, st, "auto-loop resume") != null);
+    try tt.expect(std.mem.indexOf(u8, st, "/loop resume") == null);
 }
 
 test "loop: the tick message carries the prompt behind a header, the previous tick, the stop condition and the signal format" {

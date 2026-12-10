@@ -1046,9 +1046,9 @@ fn launchLoopTick(app: *App, alloc: std.mem.Allocator, uid: u64, l: loop_mod.Loo
         .prompting = .{ .base_url = l.prompt_base_url, .key = roleKey(app, alloc, uid, l.prompt_base_url, l.prompt_model, l.prompt_api_key), .model = l.prompt_model },
     };
     if (!chat_engine.tryBeginTurn(app.io, l.conv)) return false;
-    // loop=0 (auto-loop OFF): a tick is one look, and the repetition is this file's job, not the drive loop's.
-    // tool_client=false: no client is attached to a tick, so its tools run server-side, as a scheduled run's do.
-    chat_engine.spawnTurn(app, uid, l.conv, trio, text, 0, false, "", l.fast, false, false, null, null);
+    // Marked sent BEFORE the spawn: the turn may hand off again (a resume that WAITs), writing a fresh loop file,
+    // and a save after the spawn would stamp that new file "awaiting" and fold it away. spawnTurn can even run the
+    // turn inline on this thread.
     {
         sched_mtx.lockUncancelable(app.io);
         defer sched_mtx.unlock(app.io);
@@ -1058,7 +1058,64 @@ fn launchLoopTick(app: *App, alloc: std.mem.Allocator, uid: u64, l: loop_mod.Loo
         fresh.awaiting = true;
         _ = loop_mod.save(app.gpa, app.io, dir, fresh);
     }
+    // A watch tick runs with the auto-loop OFF (loop=0): it is one look, and the repetition is this file's job. A
+    // resume runs at the tier that handed off, so the auto-loop carries on exactly as it was.
+    // tool_client=false: no client is attached to a tick, so its tools run server-side, as a scheduled run's do.
+    chat_engine.spawnTurn(app, uid, l.conv, trio, text, l.drive, false, "", l.fast, false, false, null, null);
     return true;
+}
+
+pub const HandoffResult = union(enum) { ok: struct { secs: i64, hops: u32 }, refused: []const u8 };
+
+/// AUTO-LOOP HANDOFF: an armed turn that must wait for something outside the conversation (its drive verdict
+/// said WAIT), or that ran out of budget, writes a one-tick resume loop for its conversation; the scheduler sends
+/// the resume when it is due, at the tier given. `chained` = this turn was itself started by a resume. The
+/// rules (no replacing a user's watch, the goal carried, the hop cap) are loop.handoff's.
+pub fn loopHandoff(app: *App, uid: u64, conv: []const u8, goal: []const u8, step: []const u8, secs: i64, tier: u8, why: loop_mod.Why, chained: bool, prov: LoopProvider) HandoffResult {
+    const seg = safeSeg(conv);
+    if (seg.len == 0) return .{ .refused = "this conversation's id cannot carry a loop" };
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const dir = std.fmt.allocPrint(arena, "{s}/u{d}/_loops", .{ app.data, uid }) catch return .{ .refused = "out of memory" };
+    const now = nowSecs(app.io);
+    sched_mtx.lockUncancelable(app.io);
+    defer sched_mtx.unlock(app.io);
+    const prev = loop_mod.load(arena, app.io, dir, seg);
+    var l = switch (loop_mod.handoff(seg, goal, step, secs, tier, why, prev, chained, now)) {
+        .refused => |r| return .{ .refused = r },
+        .ok => |x| x,
+    };
+    l.fast = prov.fast;
+    l.base_url = prov.base_url;
+    l.model = prov.model;
+    l.api_key = prov.api_key;
+    l.think_base_url = prov.think_base_url;
+    l.think_model = prov.think_model;
+    l.think_api_key = prov.think_api_key;
+    l.prompt_base_url = prov.prompt_base_url;
+    l.prompt_model = prov.prompt_model;
+    l.prompt_api_key = prov.prompt_api_key;
+    if (!loop_mod.save(app.gpa, app.io, dir, l)) return .{ .refused = "could not write the loop file" };
+    return .{ .ok = .{ .secs = l.every_s, .hops = l.hops } };
+}
+
+/// A message the user typed ends a pending auto-loop resume in that conversation: they have taken the
+/// conversation somewhere, and a resume landing later would post a stale step into it. A /loop watch is theirs
+/// and stays. Returns true when a resume was cancelled.
+pub fn cancelResume(app: *App, uid: u64, conv: []const u8) bool {
+    const seg = safeSeg(conv);
+    if (seg.len == 0) return false;
+    var arena_state = std.heap.ArenaAllocator.init(app.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const dir = std.fmt.allocPrint(arena, "{s}/u{d}/_loops", .{ app.data, uid }) catch return false;
+    sched_mtx.lockUncancelable(app.io);
+    defer sched_mtx.unlock(app.io);
+    var l = loop_mod.load(arena, app.io, dir, seg) orelse return false;
+    if (l.drive == 0 or l.status != .active) return false;
+    l.status = .stopped;
+    return loop_mod.save(app.gpa, app.io, dir, l);
 }
 
 /// One pass over one user's loops: fold every finished tick, end what has expired, send what is due.
