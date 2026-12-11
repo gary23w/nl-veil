@@ -73,7 +73,7 @@ const log = std.log.scoped(.server);
 // THE single source of release identity. scripts/build-official.sh seds this literal out of this file to
 // name every artifact (veil-v<VERSION>-<os>-<arch>.zip, veil-server-v<VERSION>-…), so the binary can never
 // report a version its own bundle disagrees with. Bump it here and the whole release follows.
-const VERSION = "1.1.50";
+const VERSION = "1.1.51";
 
 const ASSET_HTML = @embedFile("index.html");
 const ASSET_JS = @embedFile("workspace.js") ++ "\n" ++ @embedFile("app.js");
@@ -491,8 +491,15 @@ pub fn main(init: std.process.Init) !void {
 
     // CLI CLIENT: a recognized verb dispatches to the command-line client (a thin /api/v1/* caller) and exits.
     // This is the surface that retires the Python launcher — the server is the daemon, the CLI is its client.
+    // A word that is no command and no flag is a mistyped command: say so. Opening the app for it would leave a
+    // window where the user expected an answer.
+    if (cli_sub.len > 0 and cli_sub[0] != '-' and !cli.isCommand(cli_sub)) {
+        std.debug.print("unknown command '{s}' - run `garrett help`\n", .{cli_sub});
+        return std.process.exit(2);
+    }
     if (cli_sub.len > 0 and cli.isCommand(cli_sub)) {
         var cctx = cli.Ctx{ .gpa = gpa, .io = io, .data = paths.data, .home = paths.home, .port = cli_port, .environ = init.environ_map };
+        cli.own_version = VERSION;
         return std.process.exit(cli.dispatch(&cctx, cli_sub, cli_args.items));
     }
 

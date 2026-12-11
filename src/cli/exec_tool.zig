@@ -374,7 +374,7 @@ pub fn mcpSmoke(gpa: std.mem.Allocator, io: std.Io, environ: *const std.process.
 /// a simple run() helper (the desk writes the args to a temp file in the build dir and passes its path here).
 pub fn cmd(ctx: *cli.Ctx, args: []const []const u8) u8 {
     if (args.len == 0) {
-        std.debug.print("usage: veil exec-tool <tool-name> [--workdir DIR] [--args-file PATH]   (else args JSON on stdin)\n", .{});
+        std.debug.print("usage: garrett exec-tool <tool-name> [--workdir DIR] [--args-file PATH]   (else args JSON on stdin)\n", .{});
         return 1;
     }
     const name = args[0];

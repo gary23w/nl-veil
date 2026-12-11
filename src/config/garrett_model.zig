@@ -97,6 +97,12 @@ fn refuse(res: *httpz.Response, status: u16, comptime message: []const u8) void 
     res.body = "{\"error\":{\"message\":\"" ++ message ++ "\",\"type\":\"garrett_model_error\"}}";
 }
 
+const SIGNED_OUT = "{\"error\":{\"message\":\"Sign in to Agent Garrett in Settings to use the model.\",\"type\":\"" ++ llm.ACCOUNT_STOP ++ "\",\"code\":\"401\"}}";
+
+test "a signed-out refusal carries the mark that stops the turn" {
+    try std.testing.expectEqualStrings("Sign in to Agent Garrett in Settings to use the model.", llm.accountStopMessage(SIGNED_OUT).?);
+}
+
 /// POST /api/v1/garrett/model/v1/chat/completions
 pub fn relay(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     res.content_type = .JSON;
@@ -108,7 +114,13 @@ pub fn relay(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     var arena = std.heap.ArenaAllocator.init(app.gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const creds = garrett_oauth.credsFor(app, uid, a) orelse return refuse(res, 401, "Sign in to Agent Garrett in Settings to use the model.");
+    // Signed out ends only when the user signs in: marked like an account refusal, so the turn stops at once
+    // with this sentence in place of the retry ladder.
+    const creds = garrett_oauth.credsFor(app, uid, a) orelse {
+        res.status = 401;
+        res.body = SIGNED_OUT;
+        return;
+    };
     const url = upstream(a, creds.mcp_url) orelse return refuse(res, 502, "Agent Garrett could not be reached.");
     if (std.mem.indexOf(u8, body, "\"stream\":true") != null) return relayStream(app, res, url, creds.token, body);
     const raw = cf_oauth.curl(.{

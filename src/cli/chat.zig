@@ -14,7 +14,7 @@ pub fn run(
     ctx: *Ctx,
     args: []const []const u8,
     call: cli.CallFn,
-    followConv: *const fn (ctx: *Ctx, conv: []const u8) void,
+    followConv: *const fn (ctx: *Ctx, conv: []const u8, start: usize) void,
     ensureServer: *const fn (ctx: *Ctx) bool,
     unreachable_msg: *const fn (ctx: *Ctx) u8,
 ) u8 {
@@ -61,8 +61,8 @@ pub fn run(
     }
 
     cli.out(
-        \\veil chat — conversation {s}
-        \\  type a message and press enter; while the veil is working, a line STEERS the running turn.
+        \\garrett chat — conversation {s}
+        \\  type a message and press enter; while Agent Garrett is working, a line STEERS the running turn.
         \\  /stop  interrupt the current turn      /new  start a fresh conversation
         \\  /quit  leave                            (Ctrl-C also exits)
         \\
@@ -89,16 +89,7 @@ pub fn run(
     const prompt_base = ctx.environ.get("NL_LLM_PROMPT_BASE_URL") orelse "";
     const prompt_model = ctx.environ.get("NL_LLM_PROMPT_MODEL") orelse "";
     const prompt_key = ctx.environ.get("NL_LLM_PROMPT_KEY") orelse "";
-    // Name the ROLE each model is carrying, not just the model — otherwise a two-line banner looks like a
-    // list of backends. When no role is set, say so once: the trio is opt-in and invisible until you look.
-    cli.out("  coding: {s}  ({s})\n", .{ model, base_url });
-    if (think_model.len > 0) cli.out("  thinking: {s}\n", .{think_model});
-    if (prompt_model.len > 0) cli.out("  prompting: {s}\n", .{prompt_model});
-    if (think_model.len == 0 and prompt_model.len == 0)
-        // Deliberately does NOT claim these run on the coding model: this turn is POSTed to a server, and
-        // service.zig fills a blank role from the host's published trio before falling back to coding. The
-        // CLI cannot know which happened without asking, so it names the mechanism instead of a model.
-        cli.out("  thinking + prompting: unset — the server's models for those roles, else coding (set NL_LLM_THINK_* / NL_LLM_PROMPT_* to choose; `veil help`)\n", .{});
+    cli.out("  model: Agent Garrett, on your account\n", .{});
 
     var stdin_buf: [4096]u8 = undefined;
     var said = false;
@@ -157,6 +148,7 @@ pub fn run(
         if (use_clef) jb.appendSlice(ctx.gpa, ",\"clef\":true") catch continue;
         jb.appendSlice(ctx.gpa, "}") catch continue;
 
+        const before = cli.convEnd(ctx, conv); // this turn's frames start here; earlier turns are not replayed
         var pb: [220]u8 = undefined;
         const path = std.fmt.bufPrint(&pb, "/api/v1/chat/convs/{s}/messages", .{conv}) catch continue;
         const resp = call(ctx, "POST", path, jb.items, 30, false) catch {
@@ -171,7 +163,7 @@ pub fn run(
         }
         // stream the turn; a {done} frame returns. (A future refinement: a background reader so a line typed
         // mid-turn posts a steer — for now the turn streams to completion, then the next prompt accepts input.)
-        followConv(ctx, conv);
+        followConv(ctx, conv, before);
         cli.out("\n", .{});
     }
     return 0;

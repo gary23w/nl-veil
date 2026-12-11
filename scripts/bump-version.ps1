@@ -12,8 +12,8 @@
 # The README carries no version stamp and no per-release text: no "Stable release" / "New in vX"
 # block, no Current/Previously/Before-it chain (check.ps1 -Scan flags one as [release-text]).
 #
-# NOT here, on purpose: scripts\build-release.{sh,ps1} and scripts\build-official.sh all READ the literal
-# out of src\main.zig at run time, so they cannot drift and must not be stamped.
+# NOT here, on purpose: scripts\build-official.sh READS the literal out of src\main.zig at run time, so it
+# cannot drift and must not be stamped.
 #
 #   .\scripts\bump-version.ps1 1.1.0            apply
 #   .\scripts\bump-version.ps1 1.1.0 -DryRun    show what would change, write nothing

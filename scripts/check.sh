@@ -133,8 +133,8 @@ if [ "${1:-}" = "--scan" ]; then
   # so its own cargo line never runs in CI and a feature added there alone ships nothing. That is not
   # hypothetical: the semantic tier landed in the three scripts and not in release.yml, which would have put
   # a lexical-only memory engine in every published bundle.
-  nf=$(grep -hoE 'features "[^"]+"' scripts/build-official.sh scripts/build-release.sh scripts/build-release.ps1 .github/workflows/release.yml | sort -u | wc -l | tr -d ' ')
-  if [ "$nf" = "1" ]; then echo "[neuron] all 4 build sites request the same cargo features"; else echo "[neuron] $nf DIFFERENT cargo feature sets across build-official.sh / build-release.{sh,ps1} / release.yml -- a bundle would ship a different engine than you tested"; fi
+  nf=$(grep -hoE 'features "[^"]+"' scripts/build-official.sh .github/workflows/release.yml | sort -u | wc -l | tr -d ' ')
+  if [ "$nf" = "1" ]; then echo "[neuron] both build sites request the same cargo features"; else echo "[neuron] $nf DIFFERENT cargo feature sets across build-official.sh / release.yml -- a bundle would ship a different engine than you tested"; fi
   # Word-bounded on purpose: without \b this counted ten `\uXXXX` doc-comment hits as debt, and a
   # signal that always reports phantom work is one you learn to skip. Keep IDENTICAL to check.ps1's
   # pattern -- the oracle-parity signal compares GATES only, so scan drift is caught by nothing.

@@ -23,7 +23,7 @@ pub fn run(ctx: *Ctx, args: []const []const u8, call: cli.CallFn) u8 {
     if (std.mem.eql(u8, verb, "all") or std.mem.eql(u8, verb, "say") or std.mem.eql(u8, verb, "goal")) {
         // broadcast a directive to every swarm: `veil hub all "<text>"` steers each; `goal` sets the goal.
         if (args.len < 2) {
-            std.debug.print("usage: veil hub {s} \"<text>\"\n", .{verb});
+            std.debug.print("usage: garrett hub {s} \"<text>\"\n", .{verb});
             return 1;
         }
         const text = args[1];
@@ -35,13 +35,13 @@ pub fn run(ctx: *Ctx, args: []const []const u8, call: cli.CallFn) u8 {
         return broadcast(ctx, call, "stop", "");
     }
 
-    std.debug.print("unknown hub command '{s}' — run `veil hub help`\n", .{verb});
+    std.debug.print("unknown hub command '{s}' — run `garrett hub help`\n", .{verb});
     return 1;
 }
 
 fn roster(ctx: *Ctx, call: cli.CallFn) u8 {
     const fl = call(ctx, "GET", "/api/v1/fleet", null, 6, true) catch {
-        std.debug.print("no veil server — run `veil` to start it\n", .{});
+        std.debug.print("no garrett server — run `garrett` to start it\n", .{});
         return 1;
     };
     defer if (fl.body.len > 0) ctx.gpa.free(fl.body);
@@ -78,7 +78,7 @@ fn roster(ctx: *Ctx, call: cli.CallFn) u8 {
 /// `hub all` (say), `hub goal` (set_goal), and `hub stopall` (stop).
 fn broadcast(ctx: *Ctx, call: cli.CallFn, op: []const u8, text: []const u8) u8 {
     const resp = call(ctx, "GET", "/api/v1/swarms", null, 6, true) catch {
-        std.debug.print("no veil server — run `veil` to start it\n", .{});
+        std.debug.print("no garrett server — run `garrett` to start it\n", .{});
         return 1;
     };
     defer if (resp.body.len > 0) ctx.gpa.free(resp.body);
@@ -118,12 +118,12 @@ fn broadcast(ctx: *Ctx, call: cli.CallFn, op: []const u8, text: []const u8) u8 {
 
 fn help() u8 {
     cli.out(
-        \\veil hub — fleet console (the running server aggregates all your swarms)
+        \\garrett hub — fleet console (the running server aggregates all your swarms)
         \\
-        \\  veil hub                 roster: fleet summary + every swarm's state
-        \\  veil hub all "<text>"    broadcast a directive (say) to every swarm
-        \\  veil hub goal "<text>"   set a new goal on every swarm
-        \\  veil hub stopall         stop every swarm
+        \\  garrett hub                 roster: fleet summary + every swarm's state
+        \\  garrett hub all "<text>"    broadcast a directive (say) to every swarm
+        \\  garrett hub goal "<text>"   set a new goal on every swarm
+        \\  garrett hub stopall         stop every swarm
         \\
         \\Cross-machine aggregation (many veils, one console) is a planned server endpoint;
         \\today the console operates the local server's fleet.

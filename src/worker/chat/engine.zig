@@ -14467,7 +14467,10 @@ fn runInnerAgentic(
                 // The account ended this turn (no active plan, or the allowance and credits are spent): say so in
                 // the service's own words and point at where the app sells credits and changes the plan.
                 var sb: [600]u8 = undefined;
-                const text = std.fmt.bufPrint(&sb, "{s}{s}Open Settings > Agent to buy credits or change your plan, then send your message again.", .{ clipBytes(why, 300), if (why.len > 0) " " else "" }) catch "Your Agent Garrett plan or credits need attention. Open Settings > Agent.";
+                // Signed out (the relay's code 401) is ended by signing in, which its own sentence already says.
+                const signed_out = std.mem.indexOf(u8, step.content, "\"code\":\"401\"") != null;
+                const next: []const u8 = if (signed_out) "Then send your message again." else "Open Settings > Agent to buy credits or change your plan, then send your message again.";
+                const text = std.fmt.bufPrint(&sb, "{s}{s}{s}", .{ clipBytes(why, 300), if (why.len > 0) " " else "", next }) catch "Your Agent Garrett plan or credits need attention. Open Settings > Agent.";
                 emitKV(app, conv_dir, "error", "err", text);
             } else {
                 // Provider errors quote ACCOUNT MATERIAL back at us — observed live: a suspension error

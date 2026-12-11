@@ -131,7 +131,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # The feature list MUST match scripts/build-official.sh, build-release.sh and build-release.ps1.
+      # The feature list MUST match scripts/build-official.sh.
       # It is spelled out again here because this step builds neuron into a path build-official.sh cannot
       # guess (actions/checkout puts neuron-db under $GITHUB_WORKSPACE, not beside the repo), then hands it
       # over as NEURON= — and build-official.sh REUSES a supplied NEURON verbatim, so its own cargo line

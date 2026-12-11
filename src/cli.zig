@@ -461,16 +461,19 @@ pub fn unreachable_msg(ctx: *Ctx) u8 {
 
 // ------------------------------------------------------------------------------- commands
 
+/// This program's own version, set by main before a command runs.
+pub var own_version: []const u8 = "";
+
+/// The first line is always this program's version, whether or not a server is running. A running server that is
+/// a different version (an app left open across an update) is named on a second line.
 fn cmdVersion(ctx: *Ctx) u8 {
-    const resp = call(ctx, "GET", "/api/v1/health", null, 3, false) catch {
-        out("garrett (server not running)\n", .{});
-        return 0;
-    };
+    out("garrett {s}\n", .{own_version});
+    const resp = call(ctx, "GET", "/api/v1/health", null, 3, false) catch return 0;
     defer if (resp.body.len > 0) ctx.gpa.free(resp.body);
     if (jsonStr(ctx.gpa, resp.body, "version")) |v| {
         defer ctx.gpa.free(v);
-        out("garrett {s}\n", .{v});
-    } else out("garrett\n", .{});
+        if (!std.mem.eql(u8, v, own_version)) out("the running server on :{d} is {s}\n", .{ ctx.port, v });
+    }
     return 0;
 }
 
@@ -1177,10 +1180,10 @@ fn cmdHelp() u8 {
         \\garrett — the local agentic swarm + chat control plane
         \\
         \\USAGE
-        \\  garrett                         open the app: desktop window + its server, in ONE process
-        \\  garrett --server-only           run the server alone (headless hosts, service managers)
-        \\  garrett <command> [args]        talk to the running server (auto-starts it if needed)
-        \\  garrett --configure             connect this CLI to a garrett (host, port, token) - the desk's own settings file,
+        \\  garrett                      open the app: desktop window + its server, in ONE process
+        \\  garrett --server-only        run the server alone (headless hosts, service managers)
+        \\  garrett <command> [args]     talk to the running server (auto-starts it if needed)
+        \\  garrett --configure          connect this CLI to a garrett (host, port, token) - the desk's own settings file,
         \\                               so a configured desk needs nothing more; headless boxes start here
         \\
         \\SWARMS
@@ -1611,9 +1614,11 @@ pub const CallFn = *const fn (ctx: *Ctx, method: []const u8, path: []const u8, b
 pub const HttpError = HttpErr;
 
 /// Tail a CHAT conversation's events.jsonl (the /chat/convs/:id/events cursor) rendering the human-relevant
-/// frames — used by the interactive chat after a send. Returns when a {done} frame lands.
-pub fn followConv(ctx: *Ctx, conv: []const u8) void {
-    var from: usize = 0;
+/// frames — used by the interactive chat after a send. Returns when a {done} frame lands. `start` is where the
+/// conversation's events ended before the send (convEnd): frames of earlier turns are never rendered again, their
+/// delegated tools never run again, and an earlier turn's {done} cannot end this one.
+pub fn followConv(ctx: *Ctx, conv: []const u8, start: usize) void {
+    var from: usize = start;
     var idle: u32 = 0;
     while (idle < 600) {
         var pb: [220]u8 = undefined;
@@ -1645,6 +1650,26 @@ pub fn followConv(ctx: *Ctx, conv: []const u8) void {
         } else idle += 1;
         bu.sleepMs(250);
     }
+}
+
+/// Where a conversation's events end now, in bytes: the cursor a send follows from. Whole lines only, so a line
+/// still being written is left for the follower. A conversation with no events yet answers 0.
+pub fn convEnd(ctx: *Ctx, conv: []const u8) usize {
+    var from: usize = 0;
+    var pages: u32 = 0;
+    while (pages < 4096) : (pages += 1) {
+        var pb: [220]u8 = undefined;
+        const path = std.fmt.bufPrint(&pb, "/api/v1/chat/convs/{s}/events?from={d}", .{ conv, from }) catch return from;
+        const resp = call(ctx, "GET", path, null, 8, false) catch return from;
+        defer if (resp.body.len > 0) ctx.gpa.free(resp.body);
+        if (resp.status != 200 or resp.body.len == 0) return from;
+        const whole = if (resp.body[resp.body.len - 1] == '\n')
+            resp.body.len
+        else if (std.mem.lastIndexOfScalar(u8, resp.body, '\n')) |nl| nl + 1 else if (resp.body.len >= (512 << 10)) resp.body.len else 0;
+        if (whole == 0) return from;
+        from += whole;
+    }
+    return from;
 }
 
 /// CLIENT MODE: the server delegated tool calls back to us. Run each with the shared executor (in this
