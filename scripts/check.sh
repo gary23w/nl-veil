@@ -155,16 +155,6 @@ gate_webjs() {
     echo "SKIPPED: node not on PATH — web/public/app.js was NOT parsed"; fi
 }
 gate "web assets parse (node --check app.js)" gate_webjs
-# cloud/tot.js is the tot runtime: @embedFile'd and uploaded into a user's Cloudflare account as it is. Nothing
-# in the Zig build runs it, so its own suite runs here, under node, with a Map for storage and a scripted
-# model. Same rule as above: an absent node skips loudly.
-gate_hotjs() {
-  if command -v node >/dev/null 2>&1; then node --test cloud/tot.test.mjs; else
-    echo "SKIPPED: node not on PATH — cloud/tot.js was NOT tested"; fi
-}
-gate "tot runtime suite (node --test cloud/tot.test.mjs)" gate_hotjs
-# cloud/tot_py.py is the Python a tot runs (a second Worker). Its logic is plain Python, tested as such.
-gate "tot python runner (cloud/tot_py_test.py)" "$PY" cloud/tot_py_test.py
 # This gate answers ONE question — does the server still compile without the GUI?
 gate_build "zig build server-only (-Dapp=false)" "$ZIG" build -Dapp=false $CACHE_ARGS --prefix "$PREFIX"
 # `zig build test`, and the one failure that is rerun standalone (twin of Invoke-ZigTests in check.ps1).

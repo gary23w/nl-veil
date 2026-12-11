@@ -64,7 +64,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-YAML = ROOT / "models.yaml"
+YAML = ROOT / "scripts" / "models.yaml"
 JSON = ROOT / "web" / "public" / "models.json"
 IGNORE = ROOT / "scripts" / "sync-models.ignore"
 SOURCE = "https://models.dev/api.json"

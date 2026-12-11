@@ -28,7 +28,7 @@
         "build.zig.zon",
         "src",
         "desk",
-        "models.yaml",
+        "scripts/models.yaml",
         "vendor",
         "web",
         "docs/chat/workspace.css",

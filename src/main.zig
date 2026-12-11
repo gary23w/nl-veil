@@ -37,12 +37,11 @@ const garrett_oauth = @import("config/garrett_oauth.zig"); // the Agent Garrett 
 const garrett_chats = @import("config/garrett_chats.zig"); // web chats: the mirror, cloud turns, new chats
 const garrett_model = @import("config/garrett_model.zig"); // the relay every turn reaches the Agent Garrett model through
 const garrett_account = @import("config/garrett_account.zig"); // the signed-in account: plan, credits, usage
+const garrett_connection = @import("config/garrett_connection.zig"); // the connection the Settings card reads and changes
 const garrett_sentinel = @import("config/garrett_sentinel.zig"); // Sentinel for the account: status and the install command
 const cftools = @import("worker/cftools.zig"); // isLoopbackRoot — the NL_CF_API_ROOT gate
 const cf_r2 = @import("config/cf_r2.zig");
 const cf_tunnel = @import("config/cf_tunnel.zig");
-const cf_tot = @import("config/cf_tot.zig");
-const cf_harness = @import("config/cf_harness.zig");
 const server_config = @import("config/server_config.zig");
 const datalock = @import("config/datalock.zig"); // one server per data dir: the lock every serving start takes
 const lan_mod = @import("config/lan.zig");
@@ -700,14 +699,6 @@ pub fn main(init: std.process.Init) !void {
     // — not next to the sup.bgLoop spawn above — because it needs the fully-wired App; like sup, `app` lives on
     // main's stack for the life of the process (listen() below never returns in normal operation).
     if (vthread.spawn("sched", sched.bgLoop, .{&app})) |t| t.detach() else |_| {}
-    // TOTS allowed onto this machine queue jobs in the cloud; this thread polls for them and runs each as an
-    // unattended chat turn (config/cf_tot.zig). It idles at no cost for a user who approved none.
-    if (vthread.spawn("tots", cf_tot.bgLoop, .{&app})) |t| t.detach() else |_| {}
-    // LOCAL JOBS queued on the owner's veil-web harness: this thread asks for them and runs each as an unattended
-    // chat turn (config/cf_harness.zig). It makes no call for a user who has not allowed them onto this machine.
-    cf_harness.node_kind = if (desktop_mode and HAS_GUI) "desk" else "server"; // what this machine says it is on the mesh
-    cf_harness.node_version = VERSION;
-    if (vthread.spawn("harness", cf_harness.bgLoop, .{&app})) |t| t.detach() else |_| {}
     log.info("billing: {s} (NL_PRODUCTION)", .{if (production) "PRODUCTION — non-admins metered by neuron plan" else "BETA — unmetered full use"});
     if (!open_reg) log.info("registration: CLOSED (private beta) — set NL_OPEN_REGISTRATION=1 to open public signups", .{});
     // NL_CF_API_ROOT: a stand-in for api.cloudflare.com, for the simulation suite (scripts/sim/cfworld.py).
@@ -852,6 +843,9 @@ pub fn main(init: std.process.Init) !void {
     router.get("/api/v1/garrett/settings", garrett_account.settings, .{});
     router.post("/api/v1/garrett/settings", garrett_account.settings, .{});
     router.post("/api/v1/garrett/billing", garrett_account.billingLink, .{});
+    router.get("/api/v1/garrett/connection", garrett_connection.status, .{});
+    router.post("/api/v1/garrett/connection", garrett_connection.connect, .{});
+    router.delete("/api/v1/garrett/connection", garrett_connection.disconnect, .{});
     router.get("/api/v1/garrett/sentinel", garrett_sentinel.status, .{});
     router.post("/api/v1/garrett/sentinel/install", garrett_sentinel.install, .{});
     router.get("/api/v1/oauth/garrett/callback", garrett_oauth.callback, .{});
@@ -869,46 +863,6 @@ pub fn main(init: std.process.Init) !void {
     // may flip. The URL it publishes is this server, so the guards live in the module, not here.
     router.get("/api/v1/oauth/cloudflare/tunnel", cf_tunnel.tunnelStatus, .{});
     router.post("/api/v1/oauth/cloudflare/tunnel", cf_tunnel.tunnelSet, .{});
-    // Tots (config/cf_tot.zig): autonomous goal loops in the user's own Cloudflare account. Admin-gated.
-    router.get("/api/v1/tots", cf_tot.listTots, .{});
-    router.post("/api/v1/tots", cf_tot.createTot, .{});
-    router.delete("/api/v1/tots", cf_tot.teardown, .{});
-    router.get("/api/v1/tots/pad", cf_tot.padRead, .{});
-    router.post("/api/v1/tots/pad", cf_tot.padWrite, .{});
-    router.post("/api/v1/tots/pad/clear", cf_tot.padClear, .{});
-    router.post("/api/v1/tots/keys", cf_tot.setKey, .{});
-    router.post("/api/v1/tots/limit", cf_tot.setLimit, .{});
-    router.get("/api/v1/tots/garrett", cf_tot.garrettStatus, .{});
-    router.post("/api/v1/tots/garrett", cf_tot.garrettLaunch, .{});
-    router.delete("/api/v1/tots/garrett", cf_tot.garrettRemove, .{});
-    router.get("/api/v1/tots/runs", cf_tot.listRuns, .{});
-    router.get("/api/v1/tots/runs/:run/events", cf_tot.runEvents, .{});
-    router.delete("/api/v1/tots/runs/:run", cf_tot.deleteRun, .{});
-    router.delete("/api/v1/tots/:name", cf_tot.deleteTot, .{});
-    router.get("/api/v1/tots/:name/events", cf_tot.totEvents, .{});
-    router.post("/api/v1/tots/:name/command", cf_tot.totCommand, .{});
-    router.post("/api/v1/tots/:name/config", cf_tot.totConfig, .{});
-    // The web veil's worker harness (config/cf_harness.zig): the user's own "veil-web" Worker, called with their
-    // Cloudflare login. Admin-gated.
-    router.get("/api/v1/harness", cf_harness.status, .{});
-    router.get("/api/v1/harness/jobs", cf_harness.listJobs, .{});
-    router.post("/api/v1/harness/jobs", cf_harness.queueJob, .{});
-    router.get("/api/v1/harness/jobs/:id", cf_harness.getJob, .{});
-    router.delete("/api/v1/harness/jobs/:id", cf_harness.cancelJob, .{});
-    router.get("/api/v1/harness/schedules", cf_harness.listSchedules, .{});
-    router.post("/api/v1/harness/local", cf_harness.setLocal, .{});
-    router.get("/api/v1/harness/convs", cf_harness.listConvs, .{});
-    router.post("/api/v1/harness/convs", cf_harness.pushConv, .{});
-    router.get("/api/v1/harness/convs/:id", cf_harness.getConv, .{});
-    // The mesh: every veil of the account on one harness. Who is here, this machine's name, shared settings,
-    // and the Agent Garrett connection brought level.
-    router.get("/api/v1/harness/nodes", cf_harness.listNodes, .{});
-    router.delete("/api/v1/harness/nodes/:id", cf_harness.forgetNode, .{});
-    router.post("/api/v1/harness/node", cf_harness.setNode, .{});
-    router.get("/api/v1/harness/settings", cf_harness.getSettings, .{});
-    router.post("/api/v1/harness/settings", cf_harness.putSettings, .{});
-    router.post("/api/v1/harness/share", cf_harness.share, .{});
-    router.post("/api/v1/harness/deploy", cf_harness.deploy, .{}); // put the harness in the user's account, from here
     router.get("/api/v1/swarms/:id/events", tail_fanout.swarmEvents, .{});
     router.get("/api/v1/swarms/:id/stream", tail_fanout.swarmStream, .{});
     router.get("/api/v1/swarms/:id/files", deploy_service.swarmFiles, .{});
@@ -1141,7 +1095,7 @@ fn serveWithoutDesk(io: std.Io, port: u16, data_dir: []const u8) noreturn {
             "or a missing/stale graphics driver.\n\n" ++
             "The Agent Garrett server IS running. Open this in your browser:\n\n" ++
             "    http://127.0.0.1:{d}\n\n" ++
-            "Closing this message leaves the server running. Run \"veil --server-only\" to skip the desktop next time.", .{port}) catch
+            "Closing this message leaves the server running. Run \"garrett --server-only\" to skip the desktop next time.", .{port}) catch
             "The desktop window could not open (no OpenGL 3.3). The veil server is running - open http://127.0.0.1:8787 in your browser.";
         _ = winapp.MessageBoxA(null, msg, "Agent Garrett", 0x0000_0030 | 0x0001_0000); // MB_ICONWARNING | MB_SETFOREGROUND
     }
@@ -2142,8 +2096,6 @@ const MAIN_SRC = @embedFile("main.zig");
 const ROUTE_MODS = [_]struct { alias: []const u8, src: []const u8 }{
     .{ .alias = "auth_api", .src = @embedFile("auth/auth_api.zig") },
     .{ .alias = "cf_tunnel", .src = @embedFile("config/cf_tunnel.zig") },
-    .{ .alias = "cf_tot", .src = @embedFile("config/cf_tot.zig") },
-    .{ .alias = "cf_harness", .src = @embedFile("config/cf_harness.zig") },
     .{ .alias = "deploy_service", .src = @embedFile("worker/deploy/service.zig") },
     .{ .alias = "lineage_api", .src = @embedFile("worker/deploy/lineage_api.zig") },
     .{ .alias = "tail_fanout", .src = @embedFile("worker/control/fanout.zig") },
@@ -2159,6 +2111,7 @@ const ROUTE_MODS = [_]struct { alias: []const u8, src: []const u8 }{
     .{ .alias = "cf_oauth", .src = @embedFile("config/cf_oauth.zig") },
     .{ .alias = "garrett_oauth", .src = @embedFile("config/garrett_oauth.zig") },
     .{ .alias = "garrett_account", .src = @embedFile("config/garrett_account.zig") },
+    .{ .alias = "garrett_connection", .src = @embedFile("config/garrett_connection.zig") },
     .{ .alias = "garrett_sentinel", .src = @embedFile("config/garrett_sentinel.zig") },
     .{ .alias = "garrett_chats", .src = @embedFile("config/garrett_chats.zig") },
     .{ .alias = "garrett_model", .src = @embedFile("config/garrett_model.zig") },

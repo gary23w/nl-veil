@@ -388,7 +388,7 @@ test "an install answer parses with its commands whole, and a spent run forgets 
 }
 
 /// What the membership opens. Chat, tasks, the dashboard and Settings are every plan's.
-pub const Feature = enum { swarm, tots, hub };
+pub const Feature = enum { swarm, hub };
 
 /// The membership rule: these are the top plan's. An account that could not be read opens nothing, so a
 /// network fault never opens what the plan does not.
@@ -423,15 +423,15 @@ test "the account parses, keeps unlimited apart from zero, and opens only the se
     try std.testing.expectEqual(@as(i64, -1), open_ended.wallet);
 }
 
-test "the membership opens swarm, taters and the hub, and an unread account opens nothing" {
+test "the membership opens swarm and the hub, and an unread account opens nothing" {
     var a: Account = .{};
-    for ([_]Feature{ .swarm, .tots, .hub }) |f| try std.testing.expect(!opens(&a, f));
+    for ([_]Feature{ .swarm, .hub }) |f| try std.testing.expect(!opens(&a, f));
     a.member = true; // claimed, but never read from the service
     try std.testing.expect(!opens(&a, .swarm));
     a.known = true;
-    for ([_]Feature{ .swarm, .tots, .hub }) |f| try std.testing.expect(opens(&a, f));
+    for ([_]Feature{ .swarm, .hub }) |f| try std.testing.expect(opens(&a, f));
     a.member = false;
-    try std.testing.expect(!opens(&a, .tots));
+    try std.testing.expect(!opens(&a, .hub));
 }
 
 test "the usage counter reads the month's credits, warns when low and says when it is out" {

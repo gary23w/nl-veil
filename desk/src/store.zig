@@ -6,8 +6,6 @@
 const std = @import("std");
 const scan = @import("scan.zig");
 const garrett_account = @import("garrett.zig"); // Account: the signed-in plan and allowances
-const tots = @import("tots.zig");
-const harness = @import("harness.zig");
 const log = @import("log.zig");
 const term = @import("term.zig");
 
@@ -24,9 +22,9 @@ const SpinLock = struct {
     }
 };
 
-pub const Tab = enum { dashboard, chat, swarm, tots, hub, scheduled, settings }; // deploy = the Swarm tab's inner form
+pub const Tab = enum { dashboard, chat, swarm, hub, scheduled, settings }; // deploy = the Swarm tab's inner form
 
-pub const CmdKind = enum { none, select, say, set_goal, stop, deploy, delete, open_folder, refresh_now, open_file, sched_create, sched_update, sched_toggle, sched_delete, sched_run, oauth_cf_login, oauth_cf_logout, open_url, dataset_start, dataset_stop, cf_tunnel_on, cf_tunnel_off, lineage_accept, lineage_reject, tot_select, tot_deploy, tot_command, tot_config, tot_delete, tot_pad_write, tot_open_folder, tot_pad_clear, tot_limit, tot_select_run, tot_delete_run, garrett_deploy, garrett_connect, garrett_login, garrett_account, garrett_setting, garrett_new_chat, garrett_billing, garrett_sentinel, garrett_sentinel_install, garrett_remove, harness_queue, harness_cancel, harness_select, harness_local, harness_chat_select, harness_push, harness_send, harness_deploy };
+pub const CmdKind = enum { none, select, say, set_goal, stop, deploy, delete, open_folder, refresh_now, open_file, sched_create, sched_update, sched_toggle, sched_delete, sched_run, oauth_cf_login, oauth_cf_logout, open_url, dataset_start, dataset_stop, cf_tunnel_on, cf_tunnel_off, lineage_accept, lineage_reject, garrett_deploy, garrett_connect, garrett_login, garrett_account, garrett_setting, garrett_new_chat, garrett_billing, garrett_sentinel, garrett_sentinel_install, garrett_remove };
 
 /// A UI→poller command. Fixed-size, copied by value into the ring, so no cross-thread allocation.
 pub const Command = struct {
@@ -396,10 +394,6 @@ pub const Settings = struct {
     // ON by default (NL_CLEF=0 seeds it off): it does nothing until the user is logged in to Cloudflare, so logging
     // in is what turns it on. Sent per message so toggling needs no server restart.
     clef: bool = true,
-    // MESH SYNC (default on): this desk's shared settings (meshsync.zig lists them) are kept level with the user's
-    // other veils through their harness. It does nothing until the user is logged in to Cloudflare and a harness
-    // answers. Persisted as "mesh_sync".
-    mesh_sync: bool = true,
 
     pub fn dataDir(s: *const Settings) []const u8 {
         return s.data_dir[0..s.data_dir_len];
@@ -1328,7 +1322,7 @@ pub const Store = struct {
     cf_tun_url_len: usize = 0,
     cf_tun_err: [160]u8 = undefined,
     cf_tun_err_len: usize = 0,
-    // --- Agent Garrett (the poller writes from GET /api/v1/tots/garrett while connected; the Settings card, the
+    // --- Agent Garrett (the poller writes from GET /api/v1/garrett/connection while connected; the Settings card, the
     // tot and swarm deploy forms and the chat composer read): deployed or not, its address, a deploy or removal in
     // flight, and the last refusal in the server's words.
     garrett_managed: bool = false,
@@ -1347,33 +1341,6 @@ pub const Store = struct {
     garrett_err: [200]u8 = undefined,
     garrett_err_len: usize = 0,
 
-    // --- Tots (tots.zig): the poller writes from GET /api/v1/tots, the selected tot's events and the shared
-    // scratchpad, and ONLY while the Tots tab is being drawn - each poll is a call into the user's Cloudflare
-    // account. The tab raises tots_watch every frame; the poller reads and lowers it every tick.
-    tots_watch: bool = false,
-    // --- the web harness (harness.zig): the user's veil-web Worker, as GET /api/v1/harness and its jobs and schedules
-    // report it. Polled ONLY while the Tasks tab's Web harness view draws (it raises harness_watch each frame; the
-    // poller reads and lowers it): each poll is a call into the user's Cloudflare account.
-    harness_watch: bool = false,
-    harness_seen: bool = false, //   a status fetch has landed at least once
-    harness_denied: bool = false, // the server refused this login (the harness routes are admin-gated)
-    harness_busy: bool = false, //   a job is being queued
-    harness_deploying: bool = false, // the harness is being put into the user's account (it can take half a minute)
-    harness: harness.Status = .{},
-    harness_jobs: [harness.MAX_JOBS]harness.Job = undefined, // newest first
-    harness_job_n: usize = 0,
-    harness_nodes: [harness.MAX_NODES]harness.Node = undefined, // the mesh: every veil of the account
-    harness_node_n: usize = 0,
-    harness_scheds: [harness.MAX_SCHED]harness.Sched = undefined,
-    harness_sched_n: usize = 0,
-    harness_sel: [harness.ID_MAX]u8 = [_]u8{0} ** harness.ID_MAX, // the job whose result is shown
-    harness_sel_len: u8 = 0,
-    harness_detail: harness.Detail = .{}, // that job whole, once fetched (its id says whose it is)
-    harness_convs: [harness.MAX_CONVS]harness.Conv = undefined, // the chats the harness keeps, newest first
-    harness_conv_n: usize = 0,
-    harness_chat_sel: [harness.CONV_ID_MAX]u8 = [_]u8{0} ** harness.CONV_ID_MAX, // the chat whose transcript is shown (a job or a chat, never both)
-    harness_chat_sel_len: u8 = 0,
-    harness_chat: harness.Chat = .{}, // that chat, once fetched (its id says whose it is)
     // --- the FAMILY VIEW (NL_FAMILY_VIEW, read from the desk's environment once before the threads start; off, nothing
     // below ever moves). The chat view raises family_watch every frame it draws; the poller reads and lowers it each
     // tick and polls the ON-SCREEN family only, so other families' sub-chats still finish without a notice. A local
@@ -1387,28 +1354,6 @@ pub const Store = struct {
     family_gen: u32 = 0,
     family_log: [FAMILY_LOG_MAX]FamLog = @splat(.{}), // the family ledger's newest records, oldest first (server NL_FAMILY_MSG)
     family_log_n: u8 = 0,
-    tots_seen: bool = false, //   a roster fetch has landed at least once
-    tots_denied: bool = false, // the server refused this login (tots are admin-gated)
-    tots_busy: bool = false, //   a deployment is in flight (the first one uploads the runtime: up to a minute)
-    tots: tots.Roster = .{},
-    tot_sel: [tots.NAME_MAX]u8 = [_]u8{0} ** tots.NAME_MAX, // the tot whose console is shown
-    tot_sel_len: u8 = 0,
-    // ...and WHICH deployment of it: a name deployed again is another run with its own console, like a new chat
-    tot_sel_leaf: [tots.LEAF_MAX]u8 = [_]u8{0} ** tots.LEAF_MAX,
-    tot_sel_leaf_len: u8 = 0,
-    tot_sel_past: bool = false, // the run has ended (deleted, failed): its console is read from its folder here
-    tot_sel_gen: u32 = 0, // bumped whenever the console starts over, so the tab drops rows it had opened
-    tot_runs: [tots.MAX_RUNS]tots.RunRow = undefined, // every deployment the server keeps a folder for, newest first
-    tot_runs_n: usize = 0,
-    tot_events: [scan.MAX_LOG]tots.Ev = undefined,
-    tot_event_count: usize = 0,
-    tot_event_seq: u64 = 0, // newest event seq held for tot_sel
-    tot_pad: [tots.MAX_PAD]tots.PadRow = undefined,
-    tot_pad_count: usize = 0,
-    // The deploy form's JSON (a goal and a charter outgrow Command.text once escaped): parked here under lock,
-    // consumed and cleared by the poller - the sched_create_json discipline.
-    tot_deploy_json: [6144]u8 = undefined,
-    tot_deploy_len: usize = 0,
 
     // --- training-set capture (poller writes from GET /api/v1/dataset; Settings reads) ---
     ds_seen: bool = false,

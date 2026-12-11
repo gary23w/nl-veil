@@ -15,10 +15,9 @@ test {
     _ = @import("config/cf_oauth.zig");
     _ = @import("config/datalock.zig"); // one server per data dir: the lock is exclusive across processes, stale-safe, and names its holder
     _ = @import("config/cf_r2.zig"); // the R2 backup: gated routes, object-key charset, state defaults, per-account bucket, a deleted bucket re-created — via fakehttp
-    _ = @import("config/cf_tot.zig"); // tots: gated routes, the derived token, the upload, the owner's-machine bridge — via fakehttp
-    _ = @import("config/cf_harness.zig"); // the web veil's harness: gated routes, the address rule, discovery and relay - via fakehttp
     _ = @import("config/garrett_oauth.zig"); // the Agent Garrett browser sign-in
     _ = @import("config/garrett_account.zig");
+    _ = @import("config/garrett_connection.zig"); // the Settings card's connection: a key verified, kept and dropped
     _ = @import("config/garrett_sentinel.zig"); // Sentinel: the status, the checked install answer, the two commands
     _ = @import("config/garrett_model.zig"); // the signed-in account, flattened for the desk
     _ = @import("config/garrett_chats.zig"); // the web app's chats, mirrored into the conversation list
@@ -88,7 +87,6 @@ test {
     _ = @import("worker/gemma4.zig"); // gemma4 wire format: byte-exact vs the model's own chat template
     _ = @import("worker/httpc.zig");
     _ = @import("worker/hyperspace.zig");
-    _ = @import("cli/tot.zig"); // veil --tater: the roster row and the event line read the runtime's own JSON
     _ = @import("cli/swarm_tui.zig"); // veil --swarm: the reducer, the frame and the line editor are pure
     _ = @import("worker/proposals.zig"); // lineage proposal review: accept promotes, reject is remembered
     _ = @import("worker/deploy/lineage_api.zig"); // /api/v1/lineages review routes

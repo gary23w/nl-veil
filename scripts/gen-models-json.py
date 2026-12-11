@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-YAML = ROOT / "models.yaml"
+YAML = ROOT / "scripts" / "models.yaml"
 JSON = ROOT / "web" / "public" / "models.json"
 
 # models.yaml is a deliberate YAML SUBSET (documented at the top of that file): two-space indents,

@@ -62,7 +62,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
-    modelcfg.addAnonymousImport("models.yaml", .{ .root_source_file = b.path("models.yaml") });
+    modelcfg.addAnonymousImport("models.yaml", .{ .root_source_file = b.path("scripts/models.yaml") });
 
     const exe = b.addExecutable(.{
         .name = "garrett",
@@ -79,14 +79,6 @@ pub fn build(b: *std.Build) void {
     exe.link_data_sections = true;
     exe.link_gc_sections = true;
     exe.root_module.addImport("httpz", httpz.module("httpz"));
-    // The tot runtime (config/cf_tot.zig uploads it into the user's Cloudflare account as it is).
-    exe.root_module.addAnonymousImport("tot.js", .{ .root_source_file = b.path("cloud/tot.js") });
-    // The web veil's harness (config/cf_harness.zig deploys it into the user's Cloudflare account when they ask).
-    exe.root_module.addAnonymousImport("veil-web.js", .{ .root_source_file = b.path("cloud/veil-web/veil-web.js") });
-    exe.root_module.addAnonymousImport("tot_py.py", .{ .root_source_file = b.path("cloud/tot_py.py") });
-    exe.root_module.addAnonymousImport("security-tools.txt", .{ .root_source_file = b.path("cloud/security-tools.txt") });
-    exe.root_module.addAnonymousImport("neuron-db.mjs", .{ .root_source_file = b.path("cloud/neuron-db.mjs") });
-    exe.root_module.addAnonymousImport("neuron_core.wasm", .{ .root_source_file = b.path("cloud/neuron_core.wasm") });
     exe.root_module.addAnonymousImport("index.html", .{ .root_source_file = b.path("web/public/index.html") });
     exe.root_module.addAnonymousImport("app.js", .{ .root_source_file = b.path("web/public/app.js") });
     exe.root_module.addAnonymousImport("styles.css", .{ .root_source_file = b.path("web/public/styles.css") });
@@ -221,12 +213,6 @@ pub fn build(b: *std.Build) void {
         tests.root_module.addAnonymousImport(asset, .{ .root_source_file = b.path("web/public/" ++ asset) });
     }
     addChatWorkspace(b, tests.root_module);
-    tests.root_module.addAnonymousImport("tot.js", .{ .root_source_file = b.path("cloud/tot.js") }); // config/cf_tot.zig
-    tests.root_module.addAnonymousImport("veil-web.js", .{ .root_source_file = b.path("cloud/veil-web/veil-web.js") }); // config/cf_harness.zig
-    tests.root_module.addAnonymousImport("tot_py.py", .{ .root_source_file = b.path("cloud/tot_py.py") });
-    tests.root_module.addAnonymousImport("security-tools.txt", .{ .root_source_file = b.path("cloud/security-tools.txt") });
-    tests.root_module.addAnonymousImport("neuron-db.mjs", .{ .root_source_file = b.path("cloud/neuron-db.mjs") });
-    tests.root_module.addAnonymousImport("neuron_core.wasm", .{ .root_source_file = b.path("cloud/neuron_core.wasm") });
     addLua(b, tests.root_module); // src/plug/* tests bind the embedded Lua
     // The suite is server-side only and never links raylib, so it always sees gui=false — a test module that
     // pulled the GUI in would need GL on every CI box, which is exactly what -Dapp=false exists to avoid.

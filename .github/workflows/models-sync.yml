@@ -46,10 +46,10 @@ jobs:
       - name: Compare with main and the sync branch
         id: diff
         run: |
-          if git diff --quiet -- models.yaml web/public/models.json; then changed=false; else changed=true; fi
+          if git diff --quiet -- scripts/models.yaml web/public/models.json; then changed=false; else changed=true; fi
           fresh=false
           if git fetch --quiet --depth=1 origin "$BRANCH" 2>/dev/null \
-            && git diff --quiet FETCH_HEAD -- models.yaml web/public/models.json; then fresh=true; fi
+            && git diff --quiet FETCH_HEAD -- scripts/models.yaml web/public/models.json; then fresh=true; fi
           echo "changed=$changed fresh=$fresh"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
@@ -80,7 +80,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -C "$BRANCH"
-          git add models.yaml web/public/models.json
+          git add scripts/models.yaml web/public/models.json
           git commit -m "$TITLE"
           git push --force origin "$BRANCH"
           body="$RUNNER_TEMP/models-sync.md"

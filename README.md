@@ -39,9 +39,26 @@ by application.
 
 ## Install
 
-Download the build for your system from the
-[latest release](https://github.com/gary23w/agent-garrett/releases/latest), unpack it, and run
-`agent-garrett`. Then choose **Sign in with Agent Garrett** in Settings.
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/gary23w/agent-garrett/releases/latest/download/install.ps1 | iex
+```
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://github.com/gary23w/agent-garrett/releases/latest/download/install.sh | sh
+```
+
+The installer downloads the latest release for your computer, checks it against the release's checksum
+list, and installs it for your user account: an **Agent Garrett** entry in your apps and a `garrett`
+command. Run the same script with `GARRETT_UNINSTALL=1` set to remove it.
+
+You can also download a zip from the
+[latest release](https://github.com/gary23w/agent-garrett/releases/latest), unpack it, and run `garrett`.
+
+Then choose **Sign in with Agent Garrett** in Settings.
 
 ## Build from source
 
@@ -67,7 +84,6 @@ scripts\check.ps1 -Full       # Windows
 | `src/` | The server: sign-in, the model relay, chat, tasks, swarms, tools |
 | `desk/` | The desktop window |
 | `extension/` | The browser link extension |
-| `cloud/` | Runtime code for agents the app deploys |
 | `web/` | The local web console's files |
 | `packaging/` | Store packaging |
 | `scripts/` | Build, check and release scripts |

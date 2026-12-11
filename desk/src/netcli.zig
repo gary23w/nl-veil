@@ -321,11 +321,11 @@ pub fn oauthCfTunnelSet(io: Io, gpa: std.mem.Allocator, port: u16, token: []cons
     return httpReq(io, gpa, "POST", port, "/api/v1/oauth/cloudflare/tunnel", token, body, 20);
 }
 
-/// GET /api/v1/tots/garrett — Agent Garrett as the server knows it (deployed, its address, the runtime's word).
+/// GET /api/v1/garrett/connection — Agent Garrett as the server knows it (deployed, its address, the runtime's word).
 /// The Settings card and every "use Agent Garrett" box read the snapshot this fills.
 pub fn garrettStatus(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
     log.trace("netcli.garrettStatus port={d}", .{port});
-    return httpReq(io, gpa, "GET", port, "/api/v1/tots/garrett", token, null, 20);
+    return httpReq(io, gpa, "GET", port, "/api/v1/garrett/connection", token, null, 20);
 }
 
 /// POST /api/v1/oauth/garrett/start: the server registers this install with Agent Garrett and answers the
@@ -372,25 +372,20 @@ pub fn garrettAccount(io: Io, gpa: std.mem.Allocator, port: u16, token: []const 
     return httpReq(io, gpa, "GET", port, if (refresh) "/api/v1/garrett/account?refresh=1" else "/api/v1/garrett/account", token, null, 70);
 }
 
-/// POST /api/v1/tots/garrett verifies and securely saves a dashboard-generated key.
+/// POST /api/v1/garrett/connection verifies and securely saves a dashboard-generated key.
 pub fn garrettConnect(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, key: []const u8) ?Resp {
     const body = std.json.Stringify.valueAlloc(gpa, .{ .api_key = key }, .{}) catch return null;
     defer {
         std.crypto.secureZero(u8, body);
         gpa.free(body);
     }
-    return httpReq(io, gpa, "POST", port, "/api/v1/tots/garrett", token, body, 140);
+    return httpReq(io, gpa, "POST", port, "/api/v1/garrett/connection", token, body, 140);
 }
 
-pub fn garrettDeploy(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    log.trace("netcli.garrettDeploy port={d}", .{port});
-    return httpReq(io, gpa, "POST", port, "/api/v1/tots/garrett", token, "{}", 240);
-}
-
-/// DELETE disconnects this client and clears tot pointers; cloud agents are retained.
+/// DELETE disconnects this client; the account and its hosted agent are untouched.
 pub fn garrettRemove(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
     log.trace("netcli.garrettRemove port={d}", .{port});
-    return httpReq(io, gpa, "DELETE", port, "/api/v1/tots/garrett", token, null, 60);
+    return httpReq(io, gpa, "DELETE", port, "/api/v1/garrett/connection", token, null, 60);
 }
 
 /// GET /api/v1/dataset — is a training set recording, what has it captured, what sets exist.
@@ -418,138 +413,6 @@ pub fn chatConvDelete(io: Io, gpa: std.mem.Allocator, port: u16, token: []const 
     var pbuf: [200]u8 = undefined;
     const path = std.fmt.bufPrint(&pbuf, "/api/v1/chat/convs/{s}", .{conv}) catch return null;
     return httpReq(io, gpa, "DELETE", port, path, token, null, 8);
-}
-
-/// GET /api/v1/tots — the tot roster + deployment status (config/cf_tot.zig). The server asks the runtime in
-/// the user's Cloudflare account, so this is slower than a local read: 20s.
-pub fn totsList(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/tots", token, null, 20);
-}
-
-/// POST /api/v1/tots — deploy a tot. The first deployment uploads the runtime and waits for its address to
-/// come up, so the ceiling is long. One shot, like every POST here.
-pub fn totsDeploy(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body_json: []const u8) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/tots", token, body_json, 120);
-}
-
-/// GET /api/v1/harness — whether this login reaches the user's veil-web harness, and the harness's own status
-/// (config/cf_harness.zig). The server asks the harness in the user's Cloudflare account, so the ceiling is long.
-pub fn harnessStatus(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/harness", token, null, 40);
-}
-
-/// GET /api/v1/harness/jobs — the harness's queue, oldest first.
-pub fn harnessJobs(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/harness/jobs", token, null, 40);
-}
-
-/// GET /api/v1/harness/schedules — the harness's schedules.
-pub fn harnessSchedules(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/harness/schedules", token, null, 40);
-}
-
-/// POST /api/v1/harness/jobs — queue a job ({task, model?}). One shot, like every POST here.
-pub fn harnessQueue(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body_json: []const u8) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/harness/jobs", token, body_json, 40);
-}
-
-/// GET /api/v1/harness/convs — the chats the harness keeps, newest first.
-pub fn harnessConvs(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/harness/convs", token, null, 40);
-}
-
-/// GET /api/v1/harness/convs/<id> — one harness chat whole.
-pub fn harnessConv(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, id: []const u8) ?Resp {
-    var pbuf: [96]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/harness/convs/{s}", .{id}) catch return null;
-    return httpReq(io, gpa, "GET", port, path, token, null, 40);
-}
-
-/// POST /api/v1/harness/convs — copy one of the server's conversations up to the harness ({conv}).
-pub fn harnessPush(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body_json: []const u8) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/harness/convs", token, body_json, 60);
-}
-
-/// POST /api/v1/harness/local — allow the harness's local jobs onto this machine, or stop allowing them.
-pub fn harnessLocal(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, on: bool) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/harness/local", token, if (on) "{\"on\":true}" else "{\"on\":false}", 15);
-}
-
-/// POST /api/v1/harness/deploy — put the harness into the user's own Cloudflare account. The server uploads it,
-/// switches on its address and waits for it to answer, so the ceiling is long.
-pub fn harnessDeploy(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/harness/deploy", token, "{}", 120);
-}
-
-/// GET /api/v1/harness/nodes — every veil of the account on the mesh, as the harness lists them.
-pub fn harnessNodes(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/harness/nodes", token, null, 40);
-}
-
-/// GET /api/v1/harness/settings (body null), or POST it ({set: {name: value}}): the account's shared settings.
-pub fn harnessSettings(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body_json: ?[]const u8) ?Resp {
-    return httpReq(io, gpa, if (body_json == null) "GET" else "POST", port, "/api/v1/harness/settings", token, body_json, 40);
-}
-
-/// GET or DELETE /api/v1/harness/jobs/<id> — one job whole, or cancel/delete it.
-pub fn harnessJob(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, method: []const u8, id: []const u8) ?Resp {
-    var pbuf: [96]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/harness/jobs/{s}", .{id}) catch return null;
-    return httpReq(io, gpa, method, port, path, token, null, 40);
-}
-
-/// GET /api/v1/tots/<name>/events?after=N — the tot's event tail past seq N.
-pub fn totEvents(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, name: []const u8, after: u64) ?Resp {
-    var pbuf: [160]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/tots/{s}/events?after={d}", .{ name, after }) catch return null;
-    return httpReq(io, gpa, "GET", port, path, token, null, 20);
-}
-
-/// GET /api/v1/tots/runs — every deployment the server keeps a folder for (live, ended, failed), newest first.
-pub fn totRuns(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "GET", port, "/api/v1/tots/runs", token, null, 20);
-}
-
-/// GET /api/v1/tots/runs/<run>/events?after=N — one run's events, read from its folder on the server's machine.
-pub fn totRunEvents(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, leaf: []const u8, after: u64) ?Resp {
-    var pbuf: [200]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/tots/runs/{s}/events?after={d}", .{ leaf, after }) catch return null;
-    return httpReq(io, gpa, "GET", port, path, token, null, 20);
-}
-
-pub fn totRunDelete(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, leaf: []const u8) ?Resp {
-    var pbuf: [200]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/tots/runs/{s}", .{leaf}) catch return null;
-    return httpReq(io, gpa, "DELETE", port, path, token, null, 20);
-}
-
-/// POST /api/v1/tots/<name>/<op> — op is "command" ({"text"}) or "config" (settings).
-pub fn totPost(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, name: []const u8, op: []const u8, body_json: []const u8) ?Resp {
-    var pbuf: [160]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/tots/{s}/{s}", .{ name, op }) catch return null;
-    return httpReq(io, gpa, "POST", port, path, token, body_json, 30);
-}
-
-/// POST /api/v1/tots/limit — how many tots the account may run ({"max": N}, 1 to 1000).
-pub fn totsLimit(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body_json: []const u8) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/tots/limit", token, body_json, 20);
-}
-
-/// POST /api/v1/tots/pad/clear — empty the scratchpad the tots share.
-pub fn totsPadClear(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
-    return httpReq(io, gpa, "POST", port, "/api/v1/tots/pad/clear", token, "{}", 30);
-}
-
-/// DELETE /api/v1/tots/<name> — delete one tot and everything it stored.
-pub fn totDelete(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, name: []const u8) ?Resp {
-    var pbuf: [160]u8 = undefined;
-    const path = std.fmt.bufPrint(&pbuf, "/api/v1/tots/{s}", .{name}) catch return null;
-    return httpReq(io, gpa, "DELETE", port, path, token, null, 30);
-}
-
-/// GET /api/v1/tots/pad — the scratchpad the account's tots share; POST writes an entry ({"text"}).
-pub fn totsPad(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body_json: ?[]const u8) ?Resp {
-    return httpReq(io, gpa, if (body_json != null) "POST" else "GET", port, "/api/v1/tots/pad", token, body_json, 20);
 }
 
 /// DELETE /api/v1/swarms/<id> — the server stops the worker and removes its run dir. Needs the bearer key.

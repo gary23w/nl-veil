@@ -240,7 +240,7 @@ fn cmdConfigure(ctx: *Ctx, args: []const []const u8) u8 {
     var pbuf: [16]u8 = undefined;
     var tb: [128]u8 = undefined;
     if (!asked) {
-        out("connect this veil CLI (the desk reads the same file)\n", .{});
+        out("connect this garrett CLI (the desk reads the same file)\n", .{});
         out("  host  [{s}]: ", .{if (host_v.len > 0) host_v else "this machine"});
         if (readPrompt(ctx, &hb)) |v| if (v.len > 0) {
             host_v = if (std.mem.eql(u8, v, "this machine") or std.mem.eql(u8, v, "local")) "" else v;
@@ -281,7 +281,7 @@ fn cmdConfigure(ctx: *Ctx, args: []const []const u8) u8 {
     }
     out("saved {s}\n", .{path});
     const resp = call(ctx, "GET", "/api/v1/auth/me", null, 8, false) catch {
-        out("not reachable: {s}:{d} - the settings are saved; start the veil there (or check the host) and retry\n", .{ if (host_v.len > 0) host_v else "127.0.0.1", port_v });
+        out("not reachable: {s}:{d} - the settings are saved; start the garrett there (or check the host) and retry\n", .{ if (host_v.len > 0) host_v else "127.0.0.1", port_v });
         return 1;
     };
     defer if (resp.body.len > 0) ctx.gpa.free(resp.body);
@@ -292,7 +292,7 @@ fn cmdConfigure(ctx: *Ctx, args: []const []const u8) u8 {
         out("connected to {s}:{d} as {s}\n", .{ if (host_v.len > 0) host_v else "127.0.0.1", port_v, email orelse "an authenticated user" });
         return 0;
     }
-    out("reached {s}:{d}, but the token is not accepted there (HTTP {d}) - mint one on that veil (Settings > API keys, or its data/.desktop_key) and run `veil --configure --token <key>`\n", .{ if (host_v.len > 0) host_v else "127.0.0.1", port_v, resp.status });
+    out("reached {s}:{d}, but the token is not accepted there (HTTP {d}) - mint one on that garrett (Settings > API keys, or its data/.desktop_key) and run `garrett --configure --token <key>`\n", .{ if (host_v.len > 0) host_v else "127.0.0.1", port_v, resp.status });
     return 1;
 }
 
@@ -331,7 +331,7 @@ pub fn isCommand(sub: []const u8) bool {
         "help",        "--help",        "-h",      "version", "--version", "exec-tool",
         "sync-read",   "sync-manifest", "rag",     "themes",  "plugins",   "plug",
         "dataset",     "set",           "lineage", "swarm",   "--swarm",   "configure",
-        "--configure", "goal",          "tot",     "tater",   "--tater",
+        "--configure", "goal",
     };
     for (verbs) |v| if (std.mem.eql(u8, sub, v)) return true;
     return false;
@@ -380,9 +380,7 @@ pub fn dispatch(ctx: *Ctx, sub: []const u8, args: []const []const u8) u8 {
     if (std.mem.eql(u8, sub, "dataset") or std.mem.eql(u8, sub, "set")) return cmdDataset(ctx, args);
     if (std.mem.eql(u8, sub, "lineage")) return cmdLineage(ctx, args);
     if (std.mem.eql(u8, sub, "swarm") or std.mem.eql(u8, sub, "--swarm")) return @import("cli/swarm_tui.zig").cmd(ctx, args);
-    // `veil --tater` (or `veil tater`); `tot` was its name for a few days and still answers
-    if (std.mem.eql(u8, sub, "--tater") or std.mem.eql(u8, sub, "tater") or std.mem.eql(u8, sub, "tot")) return @import("cli/tot.zig").cmd(ctx, args);
-    std.debug.print("unknown command '{s}' — run `veil help`\n", .{sub});
+    std.debug.print("unknown command '{s}' — run `garrett help`\n", .{sub});
     return 1;
 }
 
@@ -440,7 +438,7 @@ fn ensureServer(ctx: *Ctx) bool {
     var bb: [350]u8 = undefined;
     const before = std.fmt.bufPrint(&bb, "{s}/{s}", .{ ctx.home, VEIL_EXE_BEFORE }) catch return false;
     const bin = if (std.Io.Dir.cwd().access(ctx.io, exe, .{})) |_| exe else |_| if (std.Io.Dir.cwd().access(ctx.io, bundle, .{})) |_| bundle else |_| if (std.Io.Dir.cwd().access(ctx.io, before, .{})) |_| before else |_| bundle;
-    out("starting the veil server on :{d}...\n", .{ctx.port});
+    out("starting the garrett server on :{d}...\n", .{ctx.port});
     // --server-only: a bare `veil` now also opens the desk (the one-click default), which a CLI verb must never
     // do — `veil chat` auto-starting the server should not pop a GUI window.
     if (!spawnDetached(ctx.io, &.{ bin, "--server-only" }, ctx.home)) return false;
@@ -457,7 +455,7 @@ fn ensureServer(ctx: *Ctx) bool {
 }
 
 pub fn unreachable_msg(ctx: *Ctx) u8 {
-    std.debug.print("no veil server on :{d} and it could not be started. Run `veil` (no arguments) in the repo to boot it.\n", .{ctx.port});
+    std.debug.print("no garrett server on :{d} and it could not be started. Run `garrett` (no arguments) in the repo to boot it.\n", .{ctx.port});
     return 1;
 }
 
@@ -465,14 +463,14 @@ pub fn unreachable_msg(ctx: *Ctx) u8 {
 
 fn cmdVersion(ctx: *Ctx) u8 {
     const resp = call(ctx, "GET", "/api/v1/health", null, 3, false) catch {
-        out("veil (server not running)\n", .{});
+        out("garrett (server not running)\n", .{});
         return 0;
     };
     defer if (resp.body.len > 0) ctx.gpa.free(resp.body);
     if (jsonStr(ctx.gpa, resp.body, "version")) |v| {
         defer ctx.gpa.free(v);
-        out("veil {s}\n", .{v});
-    } else out("veil\n", .{});
+        out("garrett {s}\n", .{v});
+    } else out("garrett\n", .{});
     return 0;
 }
 
@@ -481,7 +479,7 @@ fn cmdDoctor(ctx: *Ctx, args: []const []const u8) u8 {
     for (args) |a| if (std.mem.eql(u8, a, "--runtime")) {
         runtime = true;
     };
-    out("veil doctor\n", .{});
+    out("garrett doctor\n", .{});
     out("  data dir : {s}\n", .{ctx.data});
     out("  token    : {s}\n", .{if (ctx.token_len > 0) "loaded (.desktop_key)" else "MISSING — start the server once to mint it"});
     var rc: u8 = 1;
@@ -499,7 +497,7 @@ fn cmdDoctor(ctx: *Ctx, args: []const []const u8) u8 {
             out("  server   : up on :{d}\n", .{ctx.port});
         }
     } else {
-        out("  server   : DOWN on :{d} (run `veil` to start it)\n", .{ctx.port});
+        out("  server   : DOWN on :{d} (run `garrett` to start it)\n", .{ctx.port});
     }
     if (runtime) runtimeReport(ctx);
     return rc;
@@ -720,7 +718,7 @@ fn cmdCast(ctx: *Ctx, args: []const []const u8) u8 {
         }
     }
     if (goal.len == 0) {
-        out("usage: veil cast \"<goal>\" [--minutes N] [--minds N] [--model M] [--provider P] [--lineage <id>] [--continuous] [--follow]\n", .{});
+        out("usage: garrett cast \"<goal>\" [--minutes N] [--minds N] [--model M] [--provider P] [--lineage <id>] [--continuous] [--follow]\n", .{});
         return 1;
     }
     var jb: std.ArrayListUnmanaged(u8) = .empty;
@@ -752,8 +750,8 @@ fn cmdCast(ctx: *Ctx, args: []const []const u8) u8 {
     };
     defer ctx.gpa.free(id);
     out("cast deployed: {s}\n", .{id});
-    out("  watch:  veil events {s} --follow\n", .{id});
-    out("  stop:   veil stop {s}\n", .{id});
+    out("  watch:  garrett events {s} --follow\n", .{id});
+    out("  stop:   garrett stop {s}\n", .{id});
     if (follow) return followEvents(ctx, id);
     return 0;
 }
@@ -782,7 +780,7 @@ fn cmdList(ctx: *Ctx) u8 {
         out("{s: <18}  {s: <9}  {d: <8}  {s}\n", .{ id, state[0..@min(state.len, 9)], minds, goal[0..@min(goal.len, 60)] });
         count += 1;
     }
-    if (count == 0) out("(no swarms — deploy one with `veil cast \"<goal>\"`)\n", .{});
+    if (count == 0) out("(no swarms — deploy one with `garrett cast \"<goal>\"`)\n", .{});
     return 0;
 }
 
@@ -809,14 +807,14 @@ fn cmdLineage(ctx: *Ctx, args: []const []const u8) u8 {
             out("{s: <24}  {d: >7}  {d: >6}  {d: >8}  {d: >7}  {d: >8}\n", .{ id, jsonNum(obj, "lessons"), jsonNum(obj, "skills"), jsonNum(obj, "playbook"), jsonNum(obj, "pending"), jsonNum(obj, "rejected") });
             count += 1;
         }
-        if (count == 0) out("(no lineages - start one with `veil cast \"<goal>\" --lineage <id>`)\n", .{});
+        if (count == 0) out("(no lineages - start one with `garrett cast \"<goal>\" --lineage <id>`)\n", .{});
         return 0;
     }
     const is_show = std.mem.eql(u8, verb, "show");
     const is_accept = std.mem.eql(u8, verb, "accept");
     const is_reject = std.mem.eql(u8, verb, "reject");
     if (!(is_show or is_accept or is_reject) or args.len < 2 or (!is_show and args.len < 3)) {
-        out("usage: veil lineage [ls] | show <id> | accept <id> <n> | reject <id> <n>\n", .{});
+        out("usage: garrett lineage [ls] | show <id> | accept <id> <n> | reject <id> <n>\n", .{});
         return 1;
     }
     var sb: [96]u8 = undefined;
@@ -834,7 +832,7 @@ fn cmdLineage(ctx: *Ctx, args: []const []const u8) u8 {
         return 1;
     }
     const want: usize = if (is_show) 0 else std.fmt.parseInt(usize, args[2], 10) catch {
-        out("<n> is a proposal number from `veil lineage show {s}`\n", .{slug});
+        out("<n> is a proposal number from `garrett lineage show {s}`\n", .{slug});
         return 1;
     };
     var n: usize = 0;
@@ -878,7 +876,7 @@ fn cmdLineage(ctx: *Ctx, args: []const []const u8) u8 {
 
 fn cmdStop(ctx: *Ctx, args: []const []const u8) u8 {
     if (args.len == 0) {
-        out("usage: veil stop <id>\n", .{});
+        out("usage: garrett stop <id>\n", .{});
         return 1;
     }
     var pb: [200]u8 = undefined;
@@ -895,7 +893,7 @@ fn cmdStop(ctx: *Ctx, args: []const []const u8) u8 {
 
 fn cmdRm(ctx: *Ctx, args: []const []const u8) u8 {
     if (args.len == 0) {
-        out("usage: veil rm <id>\n", .{});
+        out("usage: garrett rm <id>\n", .{});
         return 1;
     }
     var pb: [200]u8 = undefined;
@@ -917,7 +915,7 @@ fn cmdEvents(ctx: *Ctx, args: []const []const u8) u8 {
         if (std.mem.eql(u8, a, "--follow") or std.mem.eql(u8, a, "-f")) follow = true else if (a.len > 0 and a[0] != '-' and id.len == 0) id = a;
     }
     if (id.len == 0) {
-        out("usage: veil events <id> [--follow]\n", .{});
+        out("usage: garrett events <id> [--follow]\n", .{});
         return 1;
     }
     if (follow) return followEvents(ctx, id);
@@ -993,12 +991,12 @@ fn cmdSched(ctx: *Ctx, args: []const []const u8) u8 {
             out("{s: <28}  {s: <7}  {d: <6}  {s}\n", .{ tid[0..@min(tid.len, 28)], kind[0..@min(kind.len, 7)], jsonNum(obj, "runs"), nm });
             any = true;
         }
-        if (!any) out("(no scheduled tasks — add one with `veil sched add …`)\n", .{});
+        if (!any) out("(no scheduled tasks — add one with `garrett sched add …`)\n", .{});
         return 0;
     }
     if (std.mem.eql(u8, verb, "run")) {
         if (args.len < 2) {
-            out("usage: veil sched run <id>\n", .{});
+            out("usage: garrett sched run <id>\n", .{});
             return 1;
         }
         var pb: [200]u8 = undefined;
@@ -1017,7 +1015,7 @@ fn cmdSched(ctx: *Ctx, args: []const []const u8) u8 {
     }
     if (std.mem.eql(u8, verb, "rm") or std.mem.eql(u8, verb, "delete")) {
         if (args.len < 2) {
-            out("usage: veil sched rm <id>\n", .{});
+            out("usage: garrett sched rm <id>\n", .{});
             return 1;
         }
         var pb: [200]u8 = undefined;
@@ -1039,7 +1037,7 @@ fn cmdSched(ctx: *Ctx, args: []const []const u8) u8 {
             if (flagVal(args, &i, a, "--name")) |v| name = v else if (flagVal(args, &i, a, "--prompt")) |v| prompt = v else if (flagVal(args, &i, a, "--kind")) |v| kind = v else if (flagVal(args, &i, a, "--every")) |v| every = v else if (flagVal(args, &i, a, "--at")) |v| at_hm = v;
         }
         if (name.len == 0 or prompt.len == 0) {
-            out("usage: veil sched add --name N --prompt \"...\" [--kind once|every|daily] [--every MIN] [--at HH:MM]\n", .{});
+            out("usage: garrett sched add --name N --prompt \"...\" [--kind once|every|daily] [--every MIN] [--at HH:MM]\n", .{});
             return 1;
         }
         var jb: std.ArrayListUnmanaged(u8) = .empty;
@@ -1063,7 +1061,7 @@ fn cmdSched(ctx: *Ctx, args: []const []const u8) u8 {
         std.debug.print("create failed (HTTP {d}): {s}\n", .{ resp.status, resp.body[0..@min(resp.body.len, 200)] });
         return 1;
     }
-    out("usage: veil sched [list|add|run|rm] …\n", .{});
+    out("usage: garrett sched [list|add|run|rm] …\n", .{});
     return 1;
 }
 
@@ -1077,7 +1075,7 @@ fn cmdSched(ctx: *Ctx, args: []const []const u8) u8 {
 fn cmdDesktop(ctx: *Ctx) u8 {
     var eb: [4096]u8 = undefined;
     const n = std.process.executablePath(ctx.io, &eb) catch {
-        std.debug.print("could not resolve this executable's path — run `veil` on its own to open the app\n", .{});
+        std.debug.print("could not resolve this executable's path — run `garrett` on its own to open the app\n", .{});
         return 1;
     };
     // Detached, exactly like the old spawn: the CLI returns immediately and the app owns its own lifetime.
@@ -1087,7 +1085,7 @@ fn cmdDesktop(ctx: *Ctx) u8 {
         std.debug.print("could not launch the desktop\n", .{});
         return 1;
     }
-    out("launched the veil desktop\n", .{});
+    out("launched the garrett desktop\n", .{});
     return 0;
 }
 
@@ -1176,13 +1174,13 @@ fn datasetStatusOnce(ctx: *Ctx) u8 {
 
 fn cmdHelp() u8 {
     out(
-        \\veil — the local agentic swarm + chat control plane
+        \\garrett — the local agentic swarm + chat control plane
         \\
         \\USAGE
-        \\  veil                         open the app: desktop window + its server, in ONE process
-        \\  veil --server-only           run the server alone (headless hosts, service managers)
-        \\  veil <command> [args]        talk to the running server (auto-starts it if needed)
-        \\  veil --configure             connect this CLI to a veil (host, port, token) - the desk's own settings file,
+        \\  garrett                         open the app: desktop window + its server, in ONE process
+        \\  garrett --server-only           run the server alone (headless hosts, service managers)
+        \\  garrett <command> [args]        talk to the running server (auto-starts it if needed)
+        \\  garrett --configure             connect this CLI to a garrett (host, port, token) - the desk's own settings file,
         \\                               so a configured desk needs nothing more; headless boxes start here
         \\
         \\SWARMS
@@ -1203,32 +1201,18 @@ fn cmdHelp() u8 {
         \\  lineage show <id>            the end-of-run judge's and habit miner's quarantined proposals
         \\  lineage accept|reject <id> <n>  promote proposal n into the live memory, or reject it for good
         \\
-        \\CHAT (the server-side veil brain)
+        \\CHAT (the server-side garrett brain)
         \\  chat [conv]                  interactive chat; steer/stop a running turn inline
         \\  goal "<what to achieve>"     a GOAL LOOP: pick the next best improvement, do it, measure it, repeat;
         \\      [--budget N] [--forever] [--check "<cmd>"] [--conv id]   ends when achieved, spent, or nothing improves
         \\                               in any chat: /goal <text>   /goal   /goal stop   /goal resume
-        \\
-        \\TATER-TOTS (autonomous goal loops that run in YOUR Cloudflare account - no human, no machine of yours)
-        \\  --tater                         the roster (24 by default - see limit); the first is always named Gary
-        \\  --tater deploy "<goal>" [flags] deploy one: --name N --charter "..." --model @cf/... --pace SECONDS (5+)
-        \\                                  --size MINDS --calls PER_DAY|unlimited --budget N --forever
-        \\                                  --local  lets it queue jobs for the veil on THIS machine (deployment only)
-        \\  --tater tell <name> "<text>"    /goal <text>, /goal stop, /queue <goal>, /pause, /resume, or a message
-        \\  --tater watch <name>            follow its events
-        \\  --tater set <name> [flags]      --model --pace --size --calls --charter --pause --resume
-        \\  --tater pad ["<text>"|--clear]  the scratchpad the tater-tots share (--clear empties it)
-        \\  --tater key brave <key>         a search key for their web_search (google, google_cx; --remove)
-        \\  --tater limit [N]               how many this account may run: 24 by default, 1 to 1000
-        \\                                  (your Cloudflare plan decides how many it really carries)
-        \\  --tater rm <name>               delete one     --tater teardown --yes   remove them all + the runtime
         \\
         \\TRAINING SETS (capture everything for a fine-tune — see <data>/sets/<id>/README.md)
         \\  dataset start [label]        record every LLM call + tool run into a new set
         \\  dataset stop                 close the set out (finalizes meta.json)
         \\  dataset status               is a set recording, what has it captured, what exists
         \\
-        \\MODEL TRIO (environment, read by `veil chat`)
+        \\MODEL TRIO (environment, read by `garrett chat`)
         \\  Every LLM call carries a role, and each role can run on a different model. Set what you want;
         \\  a role left blank falls back to the SERVER's model for that role if the host published one, and
         \\  to coding otherwise — a plain NL_LLM_* setup still works, but on someone else's server your
@@ -1244,7 +1228,7 @@ fn cmdHelp() u8 {
         \\  prompting  one line per drive step — the auto-loop's next step, web-search query rewrites, the
         \\             recovery instruction when a turn is stuck. Short prompts, many calls; small is fine.
         \\             NL_LLM_PROMPT_MODEL  NL_LLM_PROMPT_BASE_URL  NL_LLM_PROMPT_KEY
-        \\  These affect `veil chat` only. `cast` takes its model on the command line (--model/--base-url/
+        \\  These affect `garrett chat` only. `cast` takes its model on the command line (--model/--base-url/
         \\  --key — coding only); a task made by `sched add` carries no trio and runs single-model.
         \\
         \\SCHEDULED TASKS
@@ -1254,7 +1238,7 @@ fn cmdHelp() u8 {
         \\  sched rm <id>                delete a task
         \\
         \\FLEET
-        \\  hub                          fleet console across many veils (see `veil hub help`)
+        \\  hub                          fleet console across many veils (see `garrett hub help`)
         \\
         \\KNOWLEDGE (local pack corpus — built-in RAG)
         \\  rag status                   is a local knowledge mirror active? (NL_RAG_DIR / <data>/_rag / vendor/nl-rag)
@@ -1276,7 +1260,7 @@ fn cmdHelp() u8 {
         \\  doctor [--runtime]           check server + token health; --runtime folds the runtime
         \\                               ledgers into app health (learned tool behavior, schedule
         \\                               fail-streaks, per-model usage) — works with the server down
-        \\  desktop                      open the app window (same as a bare `veil`, but detached)
+        \\  desktop                      open the app window (same as a bare `garrett`, but detached)
         \\  version                      print the server version
         \\
     , .{});
@@ -1356,11 +1340,11 @@ fn cmdRag(ctx: *Ctx, args: []const []const u8) u8 {
         if (ragmirror.initAt(ctx.gpa, ctx.io, ctx.environ, ctx.data)) {
             out("knowledge mirror: {s}\natlas extension: +{d} domains beyond the compiled table\n", .{ ragmirror.root(), @import("worker/locs/atlas.zig").extension().len });
         } else {
-            out("no local knowledge mirror.\nchecked: NL_RAG_DIR, {s}/_rag, vendor/nl-rag\nget one:  git clone https://github.com/gary23w/nl-rag && veil rag sync --from nl-rag\n", .{ctx.data});
+            out("no local knowledge mirror.\nchecked: NL_RAG_DIR, {s}/_rag, vendor/nl-rag\nget one:  git clone https://github.com/gary23w/nl-rag && garrett rag sync --from nl-rag\n", .{ctx.data});
         }
         return 0;
     }
-    out("usage: veil rag [status] | veil rag sync --from <dir> [--tier atlas|facts|full] [--dest <dir>] [--include-auto]\n         | veil rag ingest <file> [--scope knowledge] [--name <label>] [--cap N] [--db <hive.sqlite>]\n", .{});
+    out("usage: garrett rag [status] | garrett rag sync --from <dir> [--tier atlas|facts|full] [--dest <dir>] [--include-auto]\n         | garrett rag ingest <file> [--scope knowledge] [--name <label>] [--cap N] [--db <hive.sqlite>]\n", .{});
     return 1;
 }
 
@@ -1372,7 +1356,7 @@ fn cmdRagIngest(ctx: *Ctx, path: []const u8, scope: []const u8, db_in: []const u
     const ragingest = @import("worker/ragingest.zig");
     const tools_mod = @import("worker/tools.zig");
     if (path.len == 0) {
-        out("rag ingest needs a file path: veil rag ingest C:/books/mybook.txt\n", .{});
+        out("rag ingest needs a file path: garrett rag ingest C:/books/mybook.txt\n", .{});
         return 1;
     }
     const neuron_exe = if (builtin.os.tag == .windows) "neuron.exe" else "neuron";
@@ -1387,7 +1371,7 @@ fn cmdRagIngest(ctx: *Ctx, path: []const u8, scope: []const u8, db_in: []const u
     };
     defer ctx.gpa.free(text);
     if (std.mem.indexOfScalar(u8, text[0..@min(text.len, 4096)], 0) != null) {
-        out("{s} looks binary (PDF/EPUB/DOCX?). Convert it to text first (e.g. pdftotext book.pdf book.txt), then: veil rag ingest book.txt\n", .{path});
+        out("{s} looks binary (PDF/EPUB/DOCX?). Convert it to text first (e.g. pdftotext book.pdf book.txt), then: garrett rag ingest book.txt\n", .{path});
         return 1;
     }
     var lb: [96]u8 = undefined;
@@ -1413,7 +1397,7 @@ fn cmdRagIngest(ctx: *Ctx, path: []const u8, scope: []const u8, db_in: []const u
     }
     if (st.evicted > 0)
         out("WARNING: the scope hit its fact cap and evicted {d} oldest fact(s) during the load — only the tail is retained. Raise --cap / use a dedicated --scope.\n", .{st.evicted});
-    out("absorbed {s}: {d} facts distilled, {d} stored into '{s}' ({s}).\nrecall them:  veil chat  →  \"what does {s} say about <topic>?\"  (or recall_hive; whole-document work: read_doc)\n", .{ label, st.facts, st.stored, target, db, label });
+    out("absorbed {s}: {d} facts distilled, {d} stored into '{s}' ({s}).\nrecall them:  garrett chat  →  \"what does {s} say about <topic>?\"  (or recall_hive; whole-document work: read_doc)\n", .{ label, st.facts, st.stored, target, db, label });
     return 0;
 }
 
@@ -1461,7 +1445,7 @@ fn cmdThemes(ctx: *Ctx, args: []const []const u8) u8 {
             }
             return 0;
         }
-        std.debug.print("no theme with id '{s}' — run `veil themes` to list them\n", .{id});
+        std.debug.print("no theme with id '{s}' — run `garrett themes` to list them\n", .{id});
         return 1;
     }
     // the table
@@ -1552,7 +1536,7 @@ fn cmdPlugins(ctx: *Ctx, args: []const []const u8) u8 {
         });
         count += 1;
     }
-    if (count == 0) out("(no plugins loaded — drop a *.lua in <data>/plugins, then `veil plugins reload`)\n", .{});
+    if (count == 0) out("(no plugins loaded — drop a *.lua in <data>/plugins, then `garrett plugins reload`)\n", .{});
     return 0;
 }
 
@@ -1560,7 +1544,7 @@ fn cmdPlugins(ctx: *Ctx, args: []const []const u8) u8 {
 /// local admin key. Tailored to whether a key was even found, so the fix is concrete.
 fn pluginsAuthNote(ctx: *Ctx) void {
     if (ctx.token_len == 0)
-        out("plugins need an authenticated session, but no admin key was found at {s}/.desktop_key. Start the server once on this machine (run `veil`) to mint it, then retry.\n", .{ctx.data})
+        out("plugins need an authenticated session, but no admin key was found at {s}/.desktop_key. Start the server once on this machine (run `garrett`) to mint it, then retry.\n", .{ctx.data})
     else
         out("plugins need an authenticated session and the local admin key at {s}/.desktop_key was not accepted. Run this on the machine that owns the server's session/key.\n", .{ctx.data});
 }
@@ -1591,7 +1575,7 @@ fn cmdGoal(ctx: *Ctx, args: []const []const u8) u8 {
         }
     }
     if (text.len == 0) {
-        out("usage: veil goal \"<what to achieve>\" [--budget N] [--forever] [--check \"<command>\"] [--conv <id>]\n       veil goal status|stop|resume --conv <id>\n", .{});
+        out("usage: garrett goal \"<what to achieve>\" [--budget N] [--forever] [--check \"<command>\"] [--conv <id>]\n       garrett goal status|stop|resume --conv <id>\n", .{});
         return 1;
     }
     var mb: std.ArrayListUnmanaged(u8) = .empty;
@@ -2172,7 +2156,7 @@ test "isCommand lists every verb dispatch handles - or the verb boots the daemon
         i = ve;
         found += 1;
         if (!isCommand(verb)) {
-            std.debug.print("\n'{s}' is dispatched but missing from isCommand - `veil {s}` would boot the daemon instead\n", .{ verb, verb });
+            std.debug.print("\n'{s}' is dispatched but missing from isCommand - `garrett {s}` would boot the daemon instead\n", .{ verb, verb });
             return error.UnreachableVerb;
         }
     }

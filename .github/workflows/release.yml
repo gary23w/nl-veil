@@ -310,6 +310,12 @@ jobs:
           for TARGET in windows-x86_64.exe linux-x86_64 linux-arm64 macos-arm64 macos-x86_64; do
             grep -Fx "agent-garrett-server-$RELEASE_TAG-$TARGET" assets.txt
           done
+          # The installers (scripts/install.ps1, scripts/install.sh) are read from the release itself, so the
+          # one-line install always fetches the copy that belongs to the latest release.
+          gh release upload "$RELEASE_TAG" scripts/install.ps1 scripts/install.sh --clobber
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > assets.txt
+          grep -Fx install.ps1 assets.txt
+          grep -Fx install.sh assets.txt
           # Manual builds stay private drafts for content verification before the owner publishes.
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 0; fi
           if [[ "$RELEASE_TAG" == *-* ]]; then

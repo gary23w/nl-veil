@@ -6,16 +6,16 @@
 #
 # Run from anywhere: it cd's itself.
 #
-#   .\dev.ps1              rebuild + launch the app (server + desktop window)
-#   .\dev.ps1 -ServerOnly  rebuild + launch the server alone (web UI at :8787, no window)
-#   .\dev.ps1 -NoGui       build with -Dapp=false (no raylib link at all — fastest loop,
+#   scripts\dev.ps1              rebuild + launch the app (server + desktop window)
+#   scripts\dev.ps1 -ServerOnly  rebuild + launch the server alone (web UI at :8787, no window)
+#   scripts\dev.ps1 -NoGui       build with -Dapp=false (no raylib link at all — fastest loop,
 #                                   ~5MB exe; use this when you are working on the server or web UI)
 param(
     [switch]$ServerOnly,
     [switch]$NoGui
 )
 
-$repo = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repo = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $zig = "$env:USERPROFILE\zig-0.16.0\zig-x86_64-windows-0.16.0\zig.exe"
 Set-Location $repo
 
@@ -25,7 +25,7 @@ Set-Location $repo
 # rebuild below could not replace it (the install step fails with AccessDenied).
 Write-Host "stopping veil (sparing the TEMP-hosted local-host browser daemon)..."
 Get-Process veil-desk -ErrorAction SilentlyContinue | Stop-Process -Force   # legacy two-binary builds
-Get-CimInstance Win32_Process -Filter "Name='agent-garrett.exe'" -ErrorAction SilentlyContinue | Where-Object {
+Get-CimInstance Win32_Process -Filter "Name='garrett.exe'" -ErrorAction SilentlyContinue | Where-Object {
     -not ($_.CommandLine -match 'local-host' -and $_.ExecutablePath -notlike "$repo*")
 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 2
@@ -47,7 +47,7 @@ if ($NoGui) {
 & $zig @args
 if ($LASTEXITCODE -ne 0) { Write-Host "BUILD FAILED" -ForegroundColor Red; exit 1 }
 
-$exe = "$repo\zig-out\bin\agent-garrett.exe"
+$exe = "$repo\zig-out\bin\garrett.exe"
 if ($ServerOnly -or $NoGui) {
     # --server-only: boot the server without opening a window. Required for -NoGui (there is no GUI
     # compiled in), and useful on its own when you only want the web UI.

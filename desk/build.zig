@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
-    modelcfg.addAnonymousImport("models.yaml", .{ .root_source_file = b.path("../models.yaml") });
+    modelcfg.addAnonymousImport("models.yaml", .{ .root_source_file = b.path("../scripts/models.yaml") });
 
     const exe = b.addExecutable(.{
         .name = "veil-desk",

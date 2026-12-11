@@ -575,16 +575,6 @@ if ($node) {
     Write-Host ">> web assets parse (node --check app.js)"
     Write-Host "   SKIPPED: node not on PATH -- web/public/app.js was NOT parsed" -ForegroundColor Yellow
 }
-# cloud/tot.js is the tot runtime: @embedFile'd and uploaded into a user's Cloudflare account as it is. Nothing
-# in the Zig build runs it, so its own suite runs here, under node. Same name as check.sh's gate, same loud skip.
-if ($node) {
-    $ok = (Confirm-Gate (Invoke-Gate "tot runtime suite (node --test cloud/tot.test.mjs)" $node.Source @("--test", "cloud/tot.test.mjs") $repo 120 "")) -and $ok
-} else {
-    Write-Host ">> tot runtime suite (node --test cloud/tot.test.mjs)"
-    Write-Host "   SKIPPED: node not on PATH -- cloud/tot.js was NOT tested" -ForegroundColor Yellow
-}
-# cloud/tot_py.py is the Python a tot runs (a second Worker). Its logic is plain Python, tested as such.
-$ok = (Confirm-Gate (Invoke-Gate "tot python runner (cloud/tot_py_test.py)" $python @("cloud/tot_py_test.py") $repo 60 "")) -and $ok
 # This gate answers ONE question -- does the server still compile without the GUI? (twin of scripts/check.sh)
 # These two scripts are twins on purpose — one definition of done — so they change together.
 $ok = (Confirm-Gate (Invoke-Gate "zig build server-only (-Dapp=false)" $zig @("build", "-Dapp=false", "--cache-dir", $cache, "--prefix", $prefix) $repo $TimeoutSec "")) -and $ok
