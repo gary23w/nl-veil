@@ -1815,6 +1815,12 @@ fn renderConvFrames(ctx: *Ctx, bytes: []const u8) void {
                 defer ctx.gpa.free(txt);
                 std.debug.print("\n  · {s}\n", .{txt});
             }
+        } else if (std.mem.eql(u8, kind, "error")) {
+            // why the turn ended without an answer (signed out, a spent allowance, a provider failure)
+            if (jsonStr(ctx.gpa, ln, "err")) |why| {
+                defer ctx.gpa.free(why);
+                std.debug.print("\n  ! {s}\n", .{why});
+            }
         }
     }
 }
