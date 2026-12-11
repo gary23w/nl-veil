@@ -3941,6 +3941,27 @@ fn drawAccountRows(store: *Store, x: f32, y0: f32, colw: f32) f32 {
     if (a.day_on) y = helpPara(if (a.day_limit < 0) t.z("Hosted model requests today: {d} (no daily limit)", .{a.day_used}) else t.z("Hosted model requests today: {d} of {d} used, {d} left", .{ a.day_used, a.day_limit, @max(a.day_remaining, 0) }), x, y, colw);
     if (a.month_on) y = helpPara(t.z("Credits this month: {d} of {d} used, {d} left", .{ a.month_used, a.month_limit, @max(a.month_remaining, 0) }), x, y, colw);
     if (a.wallet >= 0) y = helpPara(t.z("Purchased credits: {d}", .{a.wallet}), x, y, colw);
+    // USAGE: the same counter the chat shows, with a bar of what is left.
+    if (a.usage()) |u| {
+        var ub: [96]u8 = undefined;
+        const tint = switch (u.level) {
+            .fine => t.green,
+            .low => t.orange,
+            .out => t.red,
+        };
+        y += 4;
+        if (u.limit > 0) {
+            const bw: f32 = @min(colw, 320);
+            const fill: f32 = bw * @as(f32, @floatFromInt(@min(u.left, u.limit))) / @as(f32, @floatFromInt(u.limit));
+            t.fillRect(@intFromFloat(x), @intFromFloat(y), @intFromFloat(bw), 8, t.border);
+            if (fill >= 1) t.fillRect(@intFromFloat(x), @intFromFloat(y), @intFromFloat(fill), 8, tint);
+            y += 14;
+        }
+        if (a.usageLine(&ub)) |line| {
+            t.text(t.z("{s}", .{line}), @intFromFloat(x), @intFromFloat(y), 13, if (u.level == .fine) t.fg else tint);
+            y += t.textH(13) + 6;
+        }
+    }
     if (!a.canSpend()) {
         const more = garrett_setup.money(&mb, a.max_cents);
         y = helpPara(if (a.active and more.len > 0) t.z("Your allowance is used up. Buy more credits, or move to {s} ({s} a month), to keep going.", .{ a.max_name.str(), more }) else if (a.active) t.z("Your allowance is used up. Buy more credits or change plan to keep going.", .{}) else t.z("Pick a plan to use hosted chat and tools.", .{}), x, y + 4, colw);
@@ -6800,6 +6821,22 @@ fn drawChatCenter(store: *Store, r: t.Rect, tabs: t.Rect, msgs: []const store_mo
     // the end of drawChat); picking a role SENDS its doctrine as the next message and the turn starts. The
     // list auto-flips ABOVE the anchor since it sits near the pane bottom (drawList handles the cramped case).
     const role_y = sy + input_h + 3;
+    // USAGE COUNTER: what is left of the plan's allowance, right-aligned under the input. Always drawn (the
+    // row is reserved by role_h), so running low is seen before a turn is refused.
+    {
+        const acct = accountSnap(store);
+        var ub: [96]u8 = undefined;
+        if (acct.usageLine(&ub)) |line| {
+            const utxt = t.z("{s}", .{line});
+            const uw: f32 = @floatFromInt(t.measure(utxt, 12));
+            const level: garrett_setup.Account.Level = if (acct.usage()) |u| u.level else .out;
+            t.text(utxt, @intFromFloat(r.x + r.width - uw - 8), @intFromFloat(role_y + 2), 12, switch (level) {
+                .fine => t.comment,
+                .low => t.orange,
+                .out => t.red,
+            });
+        }
+    }
     if (!busy and !loop_on and status.len == 0 and roles_mod.all().len > 0) {
         const rlbl = t.z("+ Give Agent Garrett a role", .{});
         const rw_lbl: f32 = @floatFromInt(t.measure(rlbl, 12));

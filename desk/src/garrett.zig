@@ -183,6 +183,35 @@ pub const Account = struct {
         if (a.month_on and a.month_remaining <= 0) return false;
         return true;
     }
+
+    /// How close the account is to its limit: the colour of the usage counter.
+    pub const Level = enum { fine, low, out };
+    /// What is left of the allowance that runs out first to show: the month's credits where the plan has
+    /// them, else today's requests. `limit` 0 means there is nothing to draw a bar against.
+    pub const Usage = struct { level: Level, left: i64, limit: i64, monthly: bool };
+
+    pub fn usage(a: *const Account) ?Usage {
+        if (!a.known or !a.active) return null;
+        var u: Usage = if (a.month_on)
+            .{ .level = .fine, .left = @max(a.month_remaining, 0), .limit = @max(a.month_limit, 0), .monthly = true }
+        else if (a.day_on and a.day_limit >= 0)
+            .{ .level = .fine, .left = @max(a.day_remaining, 0), .limit = a.day_limit, .monthly = false }
+        else
+            return null;
+        if (!a.canSpend()) u.level = .out else if (u.limit > 0 and u.left * 5 <= u.limit) u.level = .low;
+        return u;
+    }
+
+    /// The usage counter's one line, or null while the account is unread or has no limit to count.
+    pub fn usageLine(a: *const Account, buf: []u8) ?[]const u8 {
+        if (!a.known) return null;
+        if (!a.active) return "No active plan";
+        if (!a.canSpend()) return if (a.day_on and a.day_remaining == 0 and !(a.month_on and a.month_remaining <= 0)) "Today's requests are used up" else "Out of credits";
+        const u = a.usage() orelse return null;
+        if (!u.monthly) return std.fmt.bufPrint(buf, "{d} of {d} requests left today", .{ u.left, u.limit }) catch null;
+        if (a.wallet > 0) return std.fmt.bufPrint(buf, "{d} of {d} credits left + {d} bought", .{ u.left, u.limit, a.wallet }) catch null;
+        return std.fmt.bufPrint(buf, "{d} of {d} credits left", .{ u.left, u.limit }) catch null;
+    }
 };
 
 /// The account's setup switches as the service reports them. `err` is why the last change was refused.
@@ -403,6 +432,39 @@ test "the membership opens swarm, taters and the hub, and an unread account open
     for ([_]Feature{ .swarm, .tots, .hub }) |f| try std.testing.expect(opens(&a, f));
     a.member = false;
     try std.testing.expect(!opens(&a, .tots));
+}
+
+test "the usage counter reads the month's credits, warns when low and says when it is out" {
+    var buf: [96]u8 = undefined;
+    var a: Account = .{};
+    try std.testing.expect(a.usageLine(&buf) == null); // not read yet
+    a.known = true;
+    try std.testing.expectEqualStrings("No active plan", a.usageLine(&buf).?);
+    a.active = true;
+    try std.testing.expect(a.usageLine(&buf) == null); // no limit reported: nothing to count
+    a.month_on = true;
+    a.month_limit = 1000;
+    a.month_remaining = 412;
+    try std.testing.expectEqualStrings("412 of 1000 credits left", a.usageLine(&buf).?);
+    try std.testing.expectEqual(Account.Level.fine, a.usage().?.level);
+    a.month_remaining = 200;
+    try std.testing.expectEqual(Account.Level.low, a.usage().?.level);
+    a.wallet = 50;
+    try std.testing.expectEqualStrings("200 of 1000 credits left + 50 bought", a.usageLine(&buf).?);
+    a.wallet = 0;
+    a.month_remaining = 0;
+    try std.testing.expectEqualStrings("Out of credits", a.usageLine(&buf).?);
+    try std.testing.expectEqual(Account.Level.out, a.usage().?.level);
+    // credits remain but today's requests are spent
+    a.month_remaining = 300;
+    a.day_on = true;
+    a.day_limit = 60;
+    a.day_remaining = 0;
+    try std.testing.expectEqualStrings("Today's requests are used up", a.usageLine(&buf).?);
+    // a plan with only a daily limit counts requests
+    a.month_on = false;
+    a.day_remaining = 48;
+    try std.testing.expectEqualStrings("48 of 60 requests left today", a.usageLine(&buf).?);
 }
 
 test "hosted work stops when an allowance is spent, unless purchased credits remain" {
