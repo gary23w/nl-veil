@@ -10,7 +10,7 @@ try {
     $env:ACTIONS_ID_TOKEN_REQUEST_URL = 'https://vstoken.actions.githubusercontent.com/example/idtoken?api-version=2.0'
     $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN = 'fixture-request-token'
     $env:GITHUB_REF = 'refs/heads/main'
-    $env:GITHUB_REPOSITORY = 'gary23w/nl-veil'
+    $env:GITHUB_REPOSITORY = 'gary23w/agent-garrett'
     $env:MSSTORE_CLIENT_ASSERTION = 'previous-assertion'
     $env:MSSTORE_CLIENT_ASSERTION_FILE = 'previous-file'
     & $storeModule {
@@ -25,8 +25,8 @@ try {
             $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
             $claims = @{
                 iss='https://token.actions.githubusercontent.com'; aud='api://AzureADTokenExchange'
-                sub='repo:gary23w@61893883/nl-veil@1280825877:environment:microsoft-store-publishing'
-                repository_id='1280825877'; repository_owner_id='61893883'; repository='gary23w/nl-veil'
+                sub='repo:gary23w@61893883/agent-garrett@1280825877:environment:microsoft-store-publishing'
+                repository_id='1280825877'; repository_owner_id='61893883'; repository='gary23w/agent-garrett'
                 environment='microsoft-store-publishing'; ref=$env:GITHUB_REF
                 event_name='workflow_dispatch'; exp=$now+300; nbf=$now-5; jti=$script:testRequests
             }

@@ -31,17 +31,17 @@ function Get-StoreOidcAssertion {
         $encoded = $parts[1].Replace('-', '+').Replace('_', '/')
         $encoded = $encoded.PadRight($encoded.Length + ((4 - $encoded.Length % 4) % 4), '=')
         $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
-        $expectedSubject = 'repo:gary23w@61893883/nl-veil@1280825877:environment:microsoft-store-publishing'
+        $expectedSubject = 'repo:gary23w@61893883/agent-garrett@1280825877:environment:microsoft-store-publishing'
         $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         if ($claims.iss -ne 'https://token.actions.githubusercontent.com' -or
             $claims.aud -ne 'api://AzureADTokenExchange' -or
             $claims.sub -ne $expectedSubject -or
             [string]$claims.repository_id -ne '1280825877' -or
             [string]$claims.repository_owner_id -ne '61893883' -or
-            $claims.repository -ne 'gary23w/nl-veil' -or
+            $claims.repository -ne 'gary23w/agent-garrett' -or
             $claims.environment -ne 'microsoft-store-publishing' -or
             $claims.ref -ne $env:GITHUB_REF -or
-            $env:GITHUB_REPOSITORY -ne 'gary23w/nl-veil' -or
+            $env:GITHUB_REPOSITORY -ne 'gary23w/agent-garrett' -or
             $claims.ref -notmatch '^refs/(heads/main|tags/v[1-9][0-9]*\.[0-9]+\.[0-9]+)$' -or
             $claims.event_name -notin @('push', 'workflow_dispatch', 'schedule') -or
             [long]$claims.exp -le ($now + 30) -or [long]$claims.nbf -gt ($now + 30)) {

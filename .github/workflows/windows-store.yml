@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Path bin -Force | Out-Null
-          gh release download v1.1.16 --repo gary23w/nl-veil --pattern veil-update-v1.1.16-windows-x86_64-neuron --dir bin
+          gh release download v1.1.16 --repo gary23w/agent-garrett --pattern veil-update-v1.1.16-windows-x86_64-neuron --dir bin
           if ($LASTEXITCODE -ne 0) { throw 'Stable memory engine download failed' }
           $engine = 'bin/veil-update-v1.1.16-windows-x86_64-neuron'
           $expected = 'AE6F95578B7D8E6DA38960391B315872D442A7D21118C88060DD19E8C8008D27'

@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   verify:
-    if: github.repository == 'gary23w/nl-veil' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gary23w/agent-garrett' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     environment: microsoft-store-publishing
     permissions:

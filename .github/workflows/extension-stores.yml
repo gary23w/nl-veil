@@ -1,6 +1,6 @@
 name: extension-stores
 
-# Keeps the "nl-veil browser link" extension in the Chrome Web Store and Microsoft Edge Add-ons in step with
+# Keeps the "Agent Garrett browser link" extension in the Chrome Web Store and Microsoft Edge Add-ons in step with
 # extension/ on main. Whenever a push to main changes extension/, this zips the folder (manifest.json at the zip's
 # root) and sends it to each store as a new version, then submits it for that store's review. Each store publishes
 # it once its review passes.
@@ -75,12 +75,12 @@ jobs:
       - name: Zip extension/
         run: |
           cd extension
-          zip -r -X "$RUNNER_TEMP/nl-veil-browser-link.zip" . -x '.*'
-          unzip -l "$RUNNER_TEMP/nl-veil-browser-link.zip"
+          zip -r -X "$RUNNER_TEMP/agent-garrett-browser-link.zip" . -x '.*'
+          unzip -l "$RUNNER_TEMP/agent-garrett-browser-link.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: nl-veil-browser-link-${{ needs.check.outputs.version }}
-          path: ${{ runner.temp }}/nl-veil-browser-link.zip
+          name: agent-garrett-browser-link-${{ needs.check.outputs.version }}
+          path: ${{ runner.temp }}/agent-garrett-browser-link.zip
 
   chrome:
     needs: [check, package]
@@ -94,7 +94,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: nl-veil-browser-link-${{ needs.check.outputs.version }}
+          name: agent-garrett-browser-link-${{ needs.check.outputs.version }}
           path: pkg
       - name: Upload to the Chrome Web Store and submit for review
         run: |
@@ -109,7 +109,7 @@ jobs:
           echo "::add-mask::$token"
           api=https://chromewebstore.googleapis.com
           up=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/zip" \
-            --data-binary @pkg/nl-veil-browser-link.zip "$api/upload/v2/publishers/$PUB/items/$ITEM:upload")
+            --data-binary @pkg/agent-garrett-browser-link.zip "$api/upload/v2/publishers/$PUB/items/$ITEM:upload")
           echo "upload: $up"
           state=$(echo "$up" | jq -r '.uploadState // empty')
           for i in $(seq 1 30); do
@@ -135,7 +135,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: nl-veil-browser-link-${{ needs.check.outputs.version }}
+          name: agent-garrett-browser-link-${{ needs.check.outputs.version }}
           path: pkg
       - name: Upload to Edge Add-ons and submit for review
         env:
@@ -160,10 +160,10 @@ jobs:
             [ "$status" = Succeeded ] || { echo "::error::Edge Add-ons $2 did not succeed: $body"; exit 1; }
           }
           op=$(curl -sS --fail-with-body -D - -o /dev/null -X POST "${auth[@]}" -H "Content-Type: application/zip" \
-            --data-binary @pkg/nl-veil-browser-link.zip "$api/draft/package" | tr -d '\r' | awk -F': ' 'tolower($1)=="location"{print $2}')
+            --data-binary @pkg/agent-garrett-browser-link.zip "$api/draft/package" | tr -d '\r' | awk -F': ' 'tolower($1)=="location"{print $2}')
           [ -n "$op" ] || { echo "::error::Edge Add-ons upload returned no operation id"; exit 1; }
           wait_op "$api/draft/package/operations/${op##*/}" upload
-          notes=$(jq -n --arg v "$VERSION" '{notes: ("Automated update to version " + $v + " from extension/ in https://github.com/gary23w/nl-veil")}')
+          notes=$(jq -n --arg v "$VERSION" '{notes: ("Automated update to version " + $v + " from extension/ in https://github.com/gary23w/agent-garrett")}')
           op=$(curl -sS --fail-with-body -D - -o /dev/null -X POST "${auth[@]}" -H "Content-Type: application/json" \
             -d "$notes" "$api" | tr -d '\r' | awk -F': ' 'tolower($1)=="location"{print $2}')
           [ -n "$op" ] || { echo "::error::Edge Add-ons publish returned no operation id"; exit 1; }
