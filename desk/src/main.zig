@@ -105,10 +105,10 @@ const CHAT_GRID_ALPHA: u8 = 58;
 // Titlebar interactive zones — ONE definition shared by drawTitlebar (pixels) and handleWindowChrome
 // (drag hit-test) so the drag zone and the rendered rects can't drift apart.
 fn tbFileRect() t.Rect {
-    return .{ .x = 156, .y = 5, .width = 46, .height = TITLE_H - 10 };
+    return .{ .x = 104, .y = 5, .width = 46, .height = TITLE_H - 10 };
 }
 fn tbThemeRect() t.Rect {
-    return .{ .x = 210, .y = 5, .width = 146, .height = TITLE_H - 10 };
+    return .{ .x = 158, .y = 5, .width = 146, .height = TITLE_H - 10 };
 }
 
 const InnerTab = enum { console, details, files };
@@ -1211,7 +1211,7 @@ fn drawTitlebar(store: *Store) void {
     t.hline(0, TITLE_H - 1, @intFromFloat(sw), t.border);
     // mark + wordmark
     t.drawMark(18, TITLE_H / 2, 9, false);
-    t.text(t.z("Agent Garrett", .{}), 32, (TITLE_H - 15) / 2, 15, t.fg);
+    t.text(t.z("Garrett", .{}), 32, (TITLE_H - 15) / 2, 15, t.fg);
     // File menu button (rect shared with handleWindowChrome so the drag zone matches the pixels)
     const fr = tbFileRect();
     if (t.hovering(fr) or ui.file_menu) t.panel(fr, t.bg_hl);
@@ -10004,9 +10004,9 @@ fn drawScheduled(store: *Store, body: t.Rect) void {
     if (t.tab(.{ .x = tx, .y = body.y + pad, .width = t.tabW(tl_tasks), .height = tab_h }, tl_tasks, ui.sched_inner == .tasks)) ui.sched_inner = .tasks;
     tx += t.tabW(tl_tasks) + 6;
     if (t.tab(.{ .x = tx, .y = body.y + pad, .width = t.tabW(tl_build), .height = tab_h }, tl_build, ui.sched_inner == .build)) ui.sched_inner = .build;
-    tx += t.tabW(tl_build) + 6;
-    const tl_har = t.z("Web harness", .{});
-    if (t.tab(.{ .x = tx, .y = body.y + pad, .width = t.tabW(tl_har), .height = tab_h }, tl_har, ui.sched_inner == .harness)) ui.sched_inner = .harness;
+    // The web harness runs in the user's Cloudflare account, which this app does not sign in to: its tab is
+    // not offered, and a session that was left on it opens the task list.
+    if (ui.sched_inner == .harness) ui.sched_inner = .tasks;
     const r = t.Rect{ .x = pad, .y = body.y + pad + tab_h + 8, .width = body.width - pad * 2, .height = body.height - pad * 2 - tab_h - 8 };
     switch (ui.sched_inner) {
         .tasks => drawSchedTasks(store, r),
