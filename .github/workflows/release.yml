@@ -1,0 +1,319 @@
+name: release
+
+# On pull requests and main pushes: a build check (the badge signal). On a version tag or a
+# manual run: full, self-contained bundles built natively per-OS — the only
+# reliable way to ship veil-desk (raylib) and neuron (Rust) for every platform.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # fast signal on every main push: does the server still build?
+  check:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Admin startup must prove its password was stored in neuron-db before the listener opens.
+      # Without this executable the storage-backed tests skip, so build it for the check job too.
+      - uses: actions/checkout@v4
+        with:
+          repository: gary23w/neuron-db
+          path: neuron-db
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the Neuron store for auth tests
+        working-directory: neuron-db/rust/neuron-core
+        run: cargo build --release --features "sqlite secure server trust semantic semantic-db fisher topics"
+      - name: Install the Neuron test executable
+        run: |
+          mkdir -p bin
+          install -m 0755 neuron-db/rust/neuron-core/target/release/neuron bin/neuron
+      # v2 resolves releases through ziglang.org's download index; the old @v1 hand-built the
+      # pre-0.16 tarball name (zig-linux-x86_64-…) and 404'd on every mirror after 0.16.0
+      # switched to arch-first naming (zig-x86_64-linux-…). This is what broke every main-push check.
+      - uses: mlugg/setup-zig@v2
+        with: { version: 0.16.0 }
+      # GUI deps first: scripts/check.sh --full ends with the DEFAULT build (raylib merged into `veil`),
+      # which needs GL/X11 present. Every gate before it is server-side and never links raylib.
+      - name: Linux desktop deps (raylib GL/X11/wayland)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+      # ONE definition of done. These gates used to be re-spelled in YAML, which let CI and the local
+      # oracle drift apart silently — exactly what scripts/check.sh and scripts/check.ps1 exist to
+      # prevent. --full runs everything the YAML did, in the same spirit: the model-catalog sync check
+      # (models.yaml is embedded at comptime and mirrored into web/public/models.json for the browser;
+      # the two drifted badly once), the server-only build, the full server suite via src/tests.zig,
+      # the desk suite, and the default GUI build that actually ships.
+      #
+      # Local equivalents: `sh scripts/check.sh --full`, or on Windows `.\scripts\check.ps1 -Full`.
+      - name: acceptance gates (scripts/check.sh --full)
+        run: sh scripts/check.sh --full
+      # The default build --full just made, the one every bundle ships, must run on any x86-64 CPU. v1.1.26
+      # and v1.1.27 were compiled for the runner's own AVX-512 CPU and crashed on every machine without it.
+      - name: CPU level of the default build
+        run: python3 scripts/check-cpu-level.py --level baseline "${TMPDIR:-/tmp}/nlveil-check-out/bin/agent-garrett"
+
+  # full bundles: only on a tag or a manual dispatch
+  bundle:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each runner contributes the FULL native bundle for its own OS — the only way to ship veil-desk
+          # (raylib links the platform GUI stack) and neuron (Rust) per platform. `xc: yes` additionally
+          # cross-compiles the standalone SERVER for every target; one runner doing that is enough.
+          - { os: windows-latest,  name: windows-x86_64, xc: 'no'  }
+          - { os: ubuntu-24.04,    name: linux-x86_64,   xc: 'yes' }
+          # macos-15, NOT macos-14. GitHub retires the macOS 14 runners on 2026-11-02 and fails every job
+          # on them during its scheduled brownouts before that; the v1.1.28 tag run lost this bundle to one.
+          - { os: macos-15,        name: macos-arm64,    xc: 'no'  }
+          # macos-15-intel, NOT macos-13. GitHub retired the macOS 13 Intel runners, and a job asking for a
+          # label that no longer exists does not fail loudly — it queues until the run is cancelled. That is
+          # exactly what happened on every tag from alpha.6 through alpha.10: the other three bundles built
+          # and attached, this job was silently cancelled, and each release page shipped three bundles while
+          # its download table promised four. macos-15-intel is the current free-tier Intel label.
+          - { os: macos-15-intel,  name: macos-x86_64,   xc: 'no'  }
+          # The bundles above are built for the baseline CPU and run on any 64-bit CPU of their platform.
+          # These two are the newer-CPU builds: x86-64-v3 (AVX2, FMA, BMI2). Their updater stays on the
+          # -avx2 assets.
+          - { os: windows-latest,  name: windows-x86_64-avx2, xc: 'no', variant: avx2 }
+          - { os: ubuntu-24.04,    name: linux-x86_64-avx2,   xc: 'no', variant: avx2 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout Agent Garrett
+        uses: actions/checkout@v4
+
+      - name: Checkout neuron-db (the memory engine)
+        uses: actions/checkout@v4
+        with:
+          repository: gary23w/neuron-db
+          # MUST live under $GITHUB_WORKSPACE — actions/checkout rejects a path that escapes it
+          # ("is not under"), which is exactly how the first v1.0.0-alpha.1 run died in 7s.
+          path: neuron-db
+
+      - name: Linux desktop deps (raylib GL/X11/wayland)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+
+      - name: Install Zig 0.16
+        uses: mlugg/setup-zig@v2
+        with: { version: 0.16.0 }
+
+      # raylib's macOS build lazily fetches xcode_frameworks from pkg.machengine.org, which redirects to
+      # pkg.hexops.org; when that host is down every macOS bundle dies on TlsInitializationFailed. Seed Zig's
+      # package cache with the same commit from a GitHub copy first. Zig keys the package by its content hash
+      # (raylib's build.zig.zon pins N-V-__8AALShqgXkvqYU6f__FrA22SMWmi2TXCJjNTO1m8XJ), so only identical bytes
+      # are accepted; if this copy is ever gone the step fails soft and the build fetches as before.
+      - name: Seed xcode_frameworks (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          got=$(zig fetch https://github.com/Corendos/xcode-frameworks/archive/8a1cfb373587ea4c9bb1468b7c986462d8d4e10e.tar.gz)
+          echo "seeded $got"
+          [ "$got" = "N-V-__8AALShqgXkvqYU6f__FrA22SMWmi2TXCJjNTO1m8XJ" ]
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # The feature list MUST match scripts/build-official.sh, build-release.sh and build-release.ps1.
+      # It is spelled out again here because this step builds neuron into a path build-official.sh cannot
+      # guess (actions/checkout puts neuron-db under $GITHUB_WORKSPACE, not beside the repo), then hands it
+      # over as NEURON= — and build-official.sh REUSES a supplied NEURON verbatim, so its own cargo line
+      # never runs in CI. That is how this drifted: the semantic tier was added to all three local scripts
+      # and not here, which would have shipped a lexically-only memory engine in every bundle while the
+      # release notes claimed paraphrase recall. scripts/check.sh --scan now compares all four spellings.
+      - name: Build the neuron memory engine
+        working-directory: neuron-db/rust/neuron-core
+        run: cargo build --release --features "sqlite secure server trust semantic semantic-db fisher topics"
+
+      # ONE script on every runner (bash is present on the windows runner too). The runner already installed
+      # zig/rust/raylib above, so skip the script's own bootstrap.
+      - name: Build bundle
+        shell: bash
+        env:
+          NO_BOOTSTRAP: '1'
+          CPU_VARIANT: ${{ matrix.variant }}
+        run: |
+          EXT=""
+          [ "$RUNNER_OS" = "Windows" ] && EXT=".exe"
+          export NEURON="$GITHUB_WORKSPACE/neuron-db/rust/neuron-core/target/release/neuron$EXT"
+          if [ "${{ matrix.xc }}" = "yes" ]; then
+            sh scripts/build-official.sh
+          else
+            sh scripts/build-official.sh --host-only
+          fi
+          # per-runner name so the uploads can't clobber one another's checksum file
+          [ -f bin/SHA256SUMS.txt ] && mv bin/SHA256SUMS.txt "bin/SHA256SUMS-${{ matrix.name }}.txt"
+          ls -la bin/
+
+      - name: Install Python for release verification
+        uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+
+      # Before anything is attached: the app binary, and the Linux and Windows standalone servers when this
+      # runner built them, use nothing beyond their CPU level. The runner's GNU objdump cannot read the
+      # macOS server; the macOS Intel bundle is checked on its own runner. Apple silicon has no such split.
+      - name: Check the CPU instruction level
+        if: matrix.name != 'macos-arm64'
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+          EXT=""
+          [ "$RUNNER_OS" = "Windows" ] && EXT=".exe"
+          set -- "bin/agent-garrett-v$VERSION-${{ matrix.name }}/agent-garrett$EXT"
+          for f in bin/server-only/agent-garrett-server-v"$VERSION"-linux-x86_64 bin/server-only/agent-garrett-server-v"$VERSION"-windows-x86_64.exe; do
+            [ -f "$f" ] && set -- "$@" "$f"
+          done
+          python scripts/check-cpu-level.py --level "${{ matrix.variant || 'baseline' }}" "$@"
+
+      # Before anything is attached: no Mac binary asks for a newer macOS than 13.0, the floor build.zig sets.
+      # A native Mac build otherwise records the runner's own macOS (the v1.1.28 apps asked for 15.8.2 and
+      # 15.7.9). The Mac runners check their whole bundle; the Linux runner checks the Mac servers it cross-built.
+      - name: Check the macOS minimum
+        if: startsWith(matrix.name, 'macos-') || matrix.xc == 'yes'
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+          set --
+          [ "$RUNNER_OS" = macOS ] && set -- "bin/agent-garrett-v$VERSION-${{ matrix.name }}"
+          for f in bin/server-only/agent-garrett-server-v"$VERSION"-macos-*; do
+            [ -f "$f" ] && set -- "$@" "$f"
+          done
+          python scripts/check-macos-min.py --max 13.0 "$@"
+
+      - name: Check the Linux glibc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+          BUNDLE="bin/agent-garrett-v$VERSION-${{ matrix.name }}"
+          python scripts/check-linux-glibc.py "$BUNDLE/agent-garrett" "$BUNDLE/bin/neuron"
+
+      - name: Exercise packaged app and Cloudflare transports
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # authenticated api.github.com calls: the anonymous limit is per shared runner IP
+        run: |
+          VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+          BUNDLE="bin/agent-garrett-v$VERSION-${{ matrix.name }}.zip"
+          [ -f "$BUNDLE" ] || BUNDLE="bin/agent-garrett-v$VERSION-${{ matrix.name }}.tar.gz"
+          python scripts/test_release_content.py
+          python scripts/verify-release-content.py "$BUNDLE"
+          python scripts/smoke-release.py --bundle "$BUNDLE" --version "$VERSION" --cloudflare --output .release-smoke/native
+
+      - name: Upload release diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-diagnostics-${{ matrix.name }}
+          path: |
+            .release-smoke/native/server.log
+            .release-smoke/native/updater.log
+            .release-smoke/native/tunnel-*.log
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-garrett-${{ matrix.name }}
+          path: |
+            bin/*.zip
+            bin/*.tar.gz
+            bin/agent-garrett-update-v*
+            bin/server-only/agent-garrett-server-v*
+            bin/SHA256SUMS-*.txt
+
+      - name: Read release identity
+        id: release
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+          test -n "$VERSION"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Pin the manual release tag to this source commit
+        if: github.event_name == 'workflow_dispatch' && matrix.name == 'linux-x86_64'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if ! EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '.object.sha' 2>/dev/null); then
+            EXISTING=""
+          fi
+          if [ -z "$EXISTING" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$RELEASE_TAG" -f "sha=$GITHUB_SHA"
+          else
+            test "$EXISTING" = "$GITHUB_SHA"
+          fi
+
+      - name: Attach to draft release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body: Agent Garrett ${{ steps.release.outputs.tag }}
+          draft: true
+          # A tag with a hyphen in it (v1.0.1-beta-7, v2.0.0-rc.1) is a prerelease; a bare version
+          # (v1.1.0) is not. This was hardcoded `true` through every alpha and beta, which was correct
+          # for all of them and wrong the day the first stable tag shipped: v1.1.0 published as a
+          # Pre-release, so the `builtin-assets` blob stayed badged Latest and /releases/latest kept
+          # resolving to it - the exact failure the README's explicit-tag download links exist to dodge.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: false
+          files: |
+            bin/*.zip
+            bin/*.tar.gz
+            bin/agent-garrett-update-v*
+            bin/server-only/agent-garrett-server-v*
+            bin/SHA256SUMS-*.txt
+
+  publish:
+    needs: bundle
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+            RELEASE_TAG="v$VERSION"
+          fi
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > assets.txt
+          for PLATFORM in windows-x86_64 linux-x86_64 macos-arm64 macos-x86_64 windows-x86_64-avx2 linux-x86_64-avx2; do
+            grep -Fx "agent-garrett-$RELEASE_TAG-$PLATFORM.zip" assets.txt
+            grep -Fx "agent-garrett-update-$RELEASE_TAG-$PLATFORM-app" assets.txt
+            grep -Fx "agent-garrett-update-$RELEASE_TAG-$PLATFORM-neuron" assets.txt
+            grep -Fx "SHA256SUMS-$PLATFORM.txt" assets.txt
+          done
+          for TARGET in windows-x86_64.exe linux-x86_64 linux-arm64 macos-arm64 macos-x86_64; do
+            grep -Fx "agent-garrett-server-$RELEASE_TAG-$TARGET" assets.txt
+          done
+          # Manual builds stay private drafts for content verification before the owner publishes.
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then exit 0; fi
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest
+          fi

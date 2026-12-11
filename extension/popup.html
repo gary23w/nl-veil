@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* Agent Garrett's two palettes, the same ones the dashboard and the desktop app use. The popup follows
+         the browser's light or dark setting. */
+      :root {
+        color-scheme: dark;
+        --bg: #000;
+        --text: #f3f7f1;
+        --muted: #a3b6a8;
+        --line: #303030;
+        --control: #0a0a0a;
+        --control-line: #727272;
+        --accent: #00ef72;
+        --focus: #9effbd;
+        --warn: #ff9743;
+        --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --bg: #fff;
+          --text: #252525;
+          --muted: #555;
+          --line: rgba(0, 0, 0, 0.2);
+          --control: #fff;
+          --control-line: #767676;
+          --accent: #111;
+          --focus: #111;
+          --warn: #111;
+        }
+      }
+      body {
+        width: 280px;
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font: 12px/1.55 var(--mono);
+      }
+      .eyebrow { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+      h1 { font-size: 16px; margin: 2px 0 12px; font-weight: 700; }
+      .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; vertical-align: 0; border: 1px solid var(--control-line); }
+      .on { background: var(--accent); border-color: var(--accent); }
+      .off { background: transparent; }
+      .paused { background: var(--warn); border-color: var(--warn); }
+      #state { margin-bottom: 4px; }
+      .muted { color: var(--muted); font-size: 11px; }
+      label { display: block; margin: 14px 0 6px; font-size: 11px; }
+      input[type="number"] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 7px 9px;
+        font: inherit;
+        color: var(--text);
+        background: var(--control);
+        border: 1px solid var(--control-line);
+        border-radius: 0;
+      }
+      input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+      input[type="checkbox"] { accent-color: var(--accent); }
+      .row { display: flex; gap: 8px; margin-top: 10px; }
+      button {
+        flex: 1;
+        padding: 8px 10px;
+        font: inherit;
+        font-weight: 700;
+        color: var(--text);
+        background: transparent;
+        border: 1px solid var(--control-line);
+        border-radius: 0;
+        cursor: pointer;
+      }
+      button:hover { color: var(--focus); border-color: var(--focus); }
+      .check { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; }
+      .check input { margin-top: 2px; }
+      .foot { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+    </style>
+  </head>
+  <body>
+    <div class="eyebrow">Browser link</div>
+    <h1>Agent Garrett</h1>
+    <div id="state"><span class="dot off"></span><span id="label">checking…</span></div>
+    <div class="muted" id="detail"></div>
+
+    <label for="port">App port</label>
+    <input id="port" type="number" placeholder="8787" />
+
+    <div class="row">
+      <button id="connect">Connect</button>
+      <button id="pause">Pause</button>
+    </div>
+    <div class="row">
+      <button id="disconnect">Disconnect</button>
+    </div>
+
+    <label class="check">
+      <input id="web" type="checkbox" />
+      <span>Let the web chat drive a tab<br /><span class="muted">veil.garrettstimpson.ca/chat, with no local app running</span></span>
+    </label>
+
+    <p class="muted foot">
+      Agent Garrett drives one background tab of its own. It never takes over the tab you are reading, and it
+      will stop and ask you if a site puts up a human-verification check.
+    </p>
+    <script src="popup.js"></script>
+  </body>
+</html>

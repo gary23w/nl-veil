@@ -1,0 +1,1163 @@
+{
+  "providers": [
+    {
+      "key": "workers-ai",
+      "label": "Cloudflare Workers AI",
+      "kind": "openai-compatible",
+      "base_url": "cloudflare",
+      "needs_key": false
+    },
+    {
+      "key": "anthropic",
+      "label": "Anthropic (Claude)",
+      "kind": "openai-compatible",
+      "base_url": "https://api.anthropic.com/v1",
+      "needs_key": true
+    },
+    {
+      "key": "openai",
+      "label": "OpenAI",
+      "kind": "openai-compatible",
+      "base_url": "https://api.openai.com/v1",
+      "needs_key": true
+    },
+    {
+      "key": "ollama",
+      "label": "Ollama (local)",
+      "kind": "openai-compatible",
+      "base_url": "local",
+      "needs_key": false
+    },
+    {
+      "key": "groq",
+      "label": "Groq",
+      "kind": "openai-compatible",
+      "base_url": "https://api.groq.com/openai/v1",
+      "needs_key": true
+    },
+    {
+      "key": "together",
+      "label": "Together AI",
+      "kind": "openai-compatible",
+      "base_url": "https://api.together.xyz/v1",
+      "needs_key": true
+    },
+    {
+      "key": "openrouter",
+      "label": "OpenRouter",
+      "kind": "openai-compatible",
+      "base_url": "https://openrouter.ai/api/v1",
+      "needs_key": true
+    },
+    {
+      "key": "fireworks",
+      "label": "Fireworks AI",
+      "kind": "openai-compatible",
+      "base_url": "https://api.fireworks.ai/inference/v1",
+      "needs_key": true
+    },
+    {
+      "key": "mistral",
+      "label": "Mistral",
+      "kind": "openai-compatible",
+      "base_url": "https://api.mistral.ai/v1",
+      "needs_key": true
+    },
+    {
+      "key": "custom",
+      "label": "Custom URL (self-hosted / open model)",
+      "kind": "openai-compatible",
+      "base_url": "",
+      "needs_key": false
+    },
+    {
+      "key": "deepseek",
+      "label": "DeepSeek",
+      "kind": "openai-compatible",
+      "base_url": "https://api.deepseek.com/v1",
+      "needs_key": true
+    },
+    {
+      "key": "google",
+      "label": "Google Gemini",
+      "kind": "openai-compatible",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "needs_key": true
+    },
+    {
+      "key": "huggingface",
+      "label": "Hugging Face (Inference Providers)",
+      "kind": "openai-compatible",
+      "base_url": "https://router.huggingface.co/v1",
+      "needs_key": true
+    },
+    {
+      "key": "zai",
+      "label": "Z.AI (GLM)",
+      "kind": "openai-compatible",
+      "base_url": "https://api.z.ai/api/paas/v4",
+      "needs_key": true
+    },
+    {
+      "key": "tokengo",
+      "label": "TokenGO",
+      "kind": "openai-compatible",
+      "base_url": "https://api.thorbase.com/v1",
+      "needs_key": true
+    },
+    {
+      "key": "moonshot",
+      "label": "Kimi (Moonshot AI)",
+      "kind": "openai-compatible",
+      "base_url": "https://api.moonshot.ai/v1",
+      "needs_key": true
+    },
+    {
+      "key": "builtin",
+      "label": "Built-in (The Veil, no setup)",
+      "kind": "openai-compatible",
+      "base_url": "local",
+      "needs_key": false
+    }
+  ],
+  "models": [
+    {
+      "id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "label": "Llama 3.3 70B (Workers AI)",
+      "provider": "workers-ai",
+      "hosting": "hosted",
+      "context": 24000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Cloudflare Workers AI — the bootstrap default. This is the ONLY Workers AI model listed offline: log in with Cloudflare and this group is replaced by your account's live model list, synced from Cloudflare."
+    },
+    {
+      "id": "claude-opus-4-8",
+      "label": "Claude Opus 4.8",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Most capable Opus-tier model; state-of-the-art long-horizon agentic execution and tool use. Best default for demanding tool-using minds. 1M context, 128K max output. Adaptive thinking only (no budget_tokens); assistant prefill removed. $5/$25 per MTok."
+    },
+    {
+      "id": "claude-fable-5",
+      "label": "Claude Fable 5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Anthropic's most capable widely released model for the hardest reasoning/long-horizon agentic work. Above Opus pricing ($10/$50 per MTok). Thinking always on (omit thinking param); safety classifiers may return stop_reason 'refusal' (enable fallbacks); requires 30-day data retention (no ZDR). Not the default Opus upgrade — select explicitly."
+    },
+    {
+      "id": "claude-opus-4-7",
+      "label": "Claude Opus 4.7",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Previous-generation Opus; highly autonomous, very strong on long-horizon agentic/tool-use work. Same API surface as 4.8. 1M context, 128K max output. $5/$25 per MTok."
+    },
+    {
+      "id": "claude-sonnet-4-6",
+      "label": "Claude Sonnet 4.6",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Best speed/intelligence balance; reliable tool use, recommended for high-volume production swarms. Adaptive thinking. 1M context, 64K max output. $3/$15 per MTok."
+    },
+    {
+      "id": "claude-haiku-4-5",
+      "label": "Claude Haiku 4.5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Fastest and cheapest current model; tool use is reliable. Good for speed-critical or lightweight agents. 200K context, 64K max output. $1/$5 per MTok."
+    },
+    {
+      "id": "claude-opus-4-6",
+      "label": "Claude Opus 4.6",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Older Opus, still active. Adaptive thinking (recommended); budget_tokens deprecated. 1M context, 128K max output. Use 4.8 for new work unless pinning."
+    },
+    {
+      "id": "claude-opus-4-5",
+      "label": "Claude Opus 4.5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Legacy but still active. Supports adaptive thinking and the effort parameter. Offer only if a user needs to pin this version; prefer Opus 4.8."
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "label": "Claude Sonnet 4.5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Legacy Sonnet, still active. No effort parameter; reliable tool use. Prefer Sonnet 4.6 for new minds; offer for version pinning only."
+    },
+    {
+      "id": "gpt-5",
+      "label": "GPT-5",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 400000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Current flagship; best OpenAI choice for agentic/tool-using minds (strong function calling, parallel tools, instruction following). Reasoning model: on Chat Completions use max_completion_tokens (NOT max_tokens); Responses API uses max_output_tokens. Requires an API key (BYOK)."
+    },
+    {
+      "id": "gpt-4.1",
+      "label": "GPT-4.1",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Non-reasoning workhorse, 1M context, explicitly built for agents (big gains in instruction following + tool calling over 4o). Accepts the classic max_tokens parameter. Solid, predictable choice for tool-using minds. Needs API key."
+    },
+    {
+      "id": "gpt-4.1-mini",
+      "label": "GPT-4.1 mini",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Cheap, fast, 1M context; OpenAI highlights it as strong at instruction following and tool calling. Excellent low-cost default for agentic minds. Uses max_tokens."
+    },
+    {
+      "id": "gpt-5.4-mini",
+      "label": "GPT-5.4 mini",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 400000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Newer GPT-5.4 refresh of the mini tier (text+image, function calling, web/file search, computer use). Per OpenAI docs ~$0.75/$4.50 per 1M in/out. Reasoning model: use max_completion_tokens (NOT max_tokens). Confirm availability on your account."
+    },
+    {
+      "id": "gpt-5-mini",
+      "label": "GPT-5 mini",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 400000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Cheaper/faster GPT-5 tier; succeeds o4-mini. Good default for cost-sensitive tool-using minds. Reasoning model: use max_completion_tokens on Chat Completions (NOT max_tokens). Needs API key."
+    },
+    {
+      "id": "o4-mini",
+      "label": "o4-mini (legacy reasoning)",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Fast cost-efficient reasoning model; now marked deprecated in OpenAI docs, succeeded by gpt-5-mini. Still callable on many accounts. Reasoning model: requires max_completion_tokens (NOT max_tokens). Prefer gpt-5-mini for new minds."
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "label": "GPT-5.4 nano",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 400000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "Newest smallest/cheapest tier; recommended for classification, data extraction, ranking, coding subagents rather than full autonomous minds. Use max_completion_tokens (NOT max_tokens). Confirm availability on your account."
+    },
+    {
+      "id": "gpt-5-nano",
+      "label": "GPT-5 nano",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 400000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "Smallest/cheapest GPT-5; aimed at classification, extraction, ranking, coding subagents. Tool calling works but the small tier is less reliable for complex multi-tool swarms — validate before trusting in a mind. Use max_completion_tokens (NOT max_tokens)."
+    },
+    {
+      "id": "gpt-4.1-nano",
+      "label": "GPT-4.1 nano",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "Cheapest 4.1 tier; fast 1M-context model for light tasks. Function calling supported but the nano tier is weaker for complex multi-tool orchestration — verify per swarm. Uses max_tokens."
+    },
+    {
+      "id": "moonshotai/kimi-k2-instruct-0905",
+      "label": "Kimi K2 (0905) on Groq",
+      "provider": "groq",
+      "hosting": "hosted",
+      "context": 256000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Moonshot Kimi K2, 1T MoE / 32B active, purpose-built for agentic tool use; tops tool-use benchmarks. Groq serves it at very high tok/s. Excellent default for minds. Groq id exactly as shown."
+    },
+    {
+      "id": "openai/gpt-oss-120b",
+      "label": "GPT-OSS 120B on Groq",
+      "provider": "groq",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "OpenAI open-weight reasoning model, strong agentic tool use, native function calling. Groq id is namespaced 'openai/gpt-oss-120b'. Good agentic pick on Groq's fast inference."
+    },
+    {
+      "id": "qwen/qwen3-32b",
+      "label": "Qwen3 32B on Groq",
+      "provider": "groq",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Qwen3 32B, strong instruction-following + agent tool use, multilingual. Groq id namespaced 'qwen/qwen3-32b'. Good mid-size agentic option."
+    },
+    {
+      "id": "llama-3.3-70b-versatile",
+      "label": "Llama 3.3 70B Versatile on Groq",
+      "provider": "groq",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Meta Llama 3.3 70B, solid + cheap tool-caller, parallel tool use supported on Groq. The 70B handles complex swarms far better than llama3.1:8b (which tool-calls poorly)."
+    },
+    {
+      "id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+      "label": "Qwen3 235B A22B Instruct (2507) on Together",
+      "provider": "together",
+      "hosting": "hosted",
+      "context": 262144,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Qwen3 235B MoE (22B active), instruction-tuned, optimized for reasoning/code/tool usage, ~262K ctx. Together id is HF-style 'Qwen/...'. Strong agentic flagship-tier open model."
+    },
+    {
+      "id": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+      "label": "Llama 3.3 70B Instruct Turbo on Together",
+      "provider": "together",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Meta Llama 3.3 70B Turbo on Together, function calling supported. Reliable, low-cost agentic baseline. A -Free variant (meta-llama/Llama-3.3-70B-Instruct-Turbo-Free) exists for testing."
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V3.2",
+      "label": "DeepSeek V3.2 on Together",
+      "provider": "together",
+      "hosting": "hosted",
+      "context": 163840,
+      "tools": "partial",
+      "cost": "med",
+      "note": "DeepSeek V3.2 (sparse-attention MoE) tuned for reasoning + agentic tool use. Together id HF-style 'deepseek-ai/...'. DeepSeek tool-calling is good but historically less rock-solid than Qwen/Kimi in dense swarms — verify per-mind. Confirm exact casing against Together's live catalog."
+    },
+    {
+      "id": "moonshotai/kimi-k2",
+      "label": "Kimi K2 on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 262144,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Kimi K2 via OpenRouter (routes to cheapest/fastest upstream). Top-tier agentic tool use. OpenRouter slug 'moonshotai/kimi-k2'. Good when you want provider failover behind one key."
+    },
+    {
+      "id": "qwen/qwen3-235b-a22b",
+      "label": "Qwen3 235B A22B on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 262144,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Qwen3 235B-A22B via OpenRouter, optimized for tool usage, native ~262K ctx. Slug 'qwen/qwen3-235b-a22b'. Append ':free' for the zero-cost rate-limited tier if available. Strong agentic open model."
+    },
+    {
+      "id": "deepseek/deepseek-chat-v3.1",
+      "label": "DeepSeek Chat V3.1 on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 163840,
+      "tools": "partial",
+      "cost": "low",
+      "note": "DeepSeek V3.1 chat via OpenRouter, supports structured tool calling (V3.1 Terminus variant: deepseek/deepseek-v3.1-terminus). Capable + cheap; DeepSeek tool reliability in complex swarms is good-not-perfect — test per-mind."
+    },
+    {
+      "id": "openrouter/free",
+      "label": "Free (rotating free tier) on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "partial",
+      "cost": "free",
+      "note": "OpenRouter's own ROTATING free-tier router: 'openrouter/free' selects a currently-free model at random on every request (their free pool is grant/web3-subsidized and churns, so this never goes stale). $0 tokens — still needs an OpenRouter key, and free models may require enabling free-model/training consent in OpenRouter privacy settings. Which underlying model you get varies per call, so tool-calling reliability varies — validate for anything demanding; ideal for cheap/experimental minds."
+    },
+    {
+      "id": "meta-llama/llama-3.3-70b-instruct:free",
+      "label": "Llama 3.3 70B (free) on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "free",
+      "note": "Meta Llama 3.3 70B via OpenRouter's free tier ($0). Reliable tool caller for a free model. The ':free' suffix is OpenRouter's free-variant convention; this specific free listing can rotate out over time — use openrouter/free for a self-maintaining rotator."
+    },
+    {
+      "id": "qwen/qwen3-coder:free",
+      "label": "Qwen3 Coder (free) on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 262144,
+      "tools": "reliable",
+      "cost": "free",
+      "note": "Qwen3 Coder via OpenRouter free tier ($0), strong for code + tool use. ':free' free-variant listing; may rotate out over time — openrouter/free is the durable rotating option."
+    },
+    {
+      "id": "openai/gpt-oss-20b:free",
+      "label": "GPT-OSS 20B (free) on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "partial",
+      "cost": "free",
+      "note": "OpenAI open-weight GPT-OSS 20B via OpenRouter free tier ($0). Good cheap agentic option; small tier so validate tool reliability in complex swarms. ':free' listing may rotate out — prefer openrouter/free for a self-maintaining rotator."
+    },
+    {
+      "id": "openrouter/auto",
+      "label": "Auto Router (best model) on OpenRouter",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 2000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "OpenRouter's meta Auto Router: routes your prompt to whichever of dozens of models gives the best output (variable pricing, billed at the chosen model's rate — NOT free). The response's returned model id tells you which was used. Good 'just pick something good' default when you don't want to choose."
+    },
+    {
+      "id": "accounts/fireworks/models/kimi-k2-instruct-0905",
+      "label": "Kimi K2 (0905) on Fireworks",
+      "provider": "fireworks",
+      "hosting": "hosted",
+      "context": 262144,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Kimi K2 on Fireworks, function calling supported. Fireworks ids use 'accounts/fireworks/models/...' path form. Strong agentic default with Fireworks' fast serverless inference."
+    },
+    {
+      "id": "accounts/fireworks/models/deepseek-v3p1",
+      "label": "DeepSeek V3.1 on Fireworks",
+      "provider": "fireworks",
+      "hosting": "hosted",
+      "context": 163840,
+      "tools": "partial",
+      "cost": "low",
+      "note": "DeepSeek V3.1 on Fireworks (note Fireworks spells the version 'v3p1', dot->p). Function calling supported. Newer deepseek-v3p2 also available. DeepSeek tool-calling: verify in dense swarms."
+    },
+    {
+      "id": "mistral-medium-latest",
+      "label": "Mistral Medium 3.5",
+      "provider": "mistral",
+      "hosting": "hosted",
+      "context": 256000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Dated id mistral-medium-3-5. Frontier-class, explicitly tuned for agentic + coding; best-in-class reliable multi-tool calling and long-horizon tasks. Configurable reasoning_effort per request. Best price/perf agentic pick here."
+    },
+    {
+      "id": "mistral-large-latest",
+      "label": "Mistral Large 3 (2512)",
+      "provider": "mistral",
+      "hosting": "hosted",
+      "context": 256000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Flagship open-weight multimodal model. Native function calling, parallel tool calls, structured outputs, Agents API. Dated id: mistral-large-2512. Strong agentic default."
+    },
+    {
+      "id": "devstral-2512",
+      "label": "Devstral 2",
+      "provider": "mistral",
+      "hosting": "hosted",
+      "context": 256000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Frontier code-agent model for software-engineering tasks (SWE-bench class). Tool use central to its design. Use for code-heavy minds; less general-purpose than Medium 3.5."
+    },
+    {
+      "id": "mistral-small-latest",
+      "label": "Mistral Small 4 (2603)",
+      "provider": "mistral",
+      "hosting": "hosted",
+      "context": 256000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Dated id mistral-small-2603. Hybrid instruct+reasoning+coding multimodal, tool calling + extended reasoning. Cheap workhorse for swarms; good agentic value. Also open-weight (Apache-2.0) for local hosting."
+    },
+    {
+      "id": "ministral-3-8b-2512",
+      "label": "Ministral 3 8B",
+      "provider": "mistral",
+      "hosting": "hosted",
+      "context": 256000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "Edge/latency-tier (also 3B and 14B variants: ministral-3-3b-2512 / ministral-3-14b-2512). Supports tools but small models tool-call less reliably in complex swarms — verify per deployment. Open-weight, runnable locally."
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "label": "DeepSeek V4 Flash",
+      "provider": "deepseek",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Current DeepSeek default (284B/13B-active MoE). 1M context, tool use + function calling, agentic-coding SOTA among open models. OpenAI-compatible base_url https://api.deepseek.com (or /v1). Cheap, strong tool caller. Replaces deepseek-chat non-thinking mode."
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "label": "DeepSeek V4 Pro",
+      "provider": "deepseek",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Larger MoE (1.6T/49B-active). 1M context, tool use + function calling; DeepSeek's own pick for complex long-horizon agentic coding. Use when V4-Flash falls short on multi-step tool chains."
+    },
+    {
+      "id": "deepseek-chat",
+      "label": "DeepSeek Chat (legacy alias)",
+      "provider": "deepseek",
+      "hosting": "hosted",
+      "context": 128000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Legacy alias = non-thinking mode of deepseek-v4-flash. Function calling supported. DEPRECATES 2026-07-24 — migrate to deepseek-v4-flash. Listed only for back-compat; do not pick for new minds."
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "label": "Gemini 3.5 Flash",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Current most-intelligent Gemini for sustained agentic + coding. 1M context, function calling via tools/tool_choice. OpenAI endpoint base_url https://generativelanguage.googleapis.com/v1beta/openai/ , model field = bare id 'gemini-3.5-flash'. Top agentic pick for Google."
+    },
+    {
+      "id": "gemini-3.1-pro-preview",
+      "label": "Gemini 3.1 Pro (preview)",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "Highest-capability Gemini, advanced reasoning + powerful agentic/coding. 1M context, function calling. Preview channel — id may change; confirm before pinning. Use for hardest multi-step tool reasoning."
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "label": "Gemini 2.5 Flash",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Stable price/perf reasoning model, function calling + web search + structured output. 1M context. Cheaper, fully-GA alternative to 3.5 Flash for high-volume swarms. Budget tiers: gemini-2.5-flash-lite (cheapest 2.5)."
+    },
+    {
+      "id": "openai/gpt-oss-120b",
+      "label": "GPT-OSS 120B (HF Inference Providers)",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "OpenAI open-weight reasoning model routed through Hugging Face's provider network (Cerebras/Groq/Together/...). One hf_ fine-grained token (Inference Providers permission), OpenAI-compatible at https://router.huggingface.co/v1. Default routes to the fastest provider; append ':provider' (e.g. ':groq') or ':cheapest' to the model id to pin one. Strong agentic tool caller."
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V3-0324",
+      "label": "DeepSeek V3 (HF Inference Providers)",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 163840,
+      "tools": "partial",
+      "cost": "low",
+      "note": "DeepSeek V3 via HF Inference Providers (one hf_ token, auto provider routing). OpenAI-compatible router endpoint. DeepSeek tool-calling is good but verify in dense swarms. Append ':provider'/':cheapest' to pin routing."
+    },
+    {
+      "id": "meta-llama/Llama-3.3-70B-Instruct",
+      "label": "Llama 3.3 70B (HF Inference Providers)",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 131072,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Meta Llama 3.3 70B via HF Inference Providers. Reliable, low-cost agentic baseline behind one hf_ token; the router auto-selects the fastest upstream provider. Append ':provider'/':cheapest' to pin."
+    },
+    {
+      "id": "Qwen/Qwen2.5-Coder-32B-Instruct",
+      "label": "Qwen2.5 Coder 32B (HF Inference Providers)",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 32768,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Strong coder/tool-caller via HF Inference Providers (one hf_ token). Best HF pick for code-heavy or structured-output minds. Append ':provider'/':cheapest' to pin routing."
+    },
+    {
+      "id": "glm-5.2",
+      "label": "GLM-5.2",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Z.AI (Zhipu) flagship GLM-5.2. OpenAI-compatible chat/completions at https://api.z.ai/api/paas/v4 with Bearer auth; model field = bare id 'glm-5.2'. Strong agentic tool use + coding. Newest 5.x flagship — the top Z.AI pick for demanding minds."
+    },
+    {
+      "id": "glm-4.6",
+      "label": "GLM-4.6",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 200000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "GLM-4.6, ~200K context, ~30% more token-efficient than 4.5. Reliable native function calling; excellent agentic/coding value on Z.AI. Solid default before reaching for 5.2."
+    },
+    {
+      "id": "glm-4.5",
+      "label": "GLM-4.5",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 128000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "GLM-4.5 (355B MoE / 32B active), agent-oriented with strong tool use + reasoning. ~128K context. Dependable mid-tier agentic model; prefer 4.6/5.2 for new minds."
+    },
+    {
+      "id": "glm-4.5-air",
+      "label": "GLM-4.5 Air",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 128000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "GLM-4.5 Air (106B MoE / 12B active) — lighter, faster, cheaper sibling of 4.5 tuned for agentic tool use. Good high-volume/low-latency pick."
+    },
+    {
+      "id": "glm-4.5-flash",
+      "label": "GLM-4.5 Flash (free)",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 128000,
+      "tools": "partial",
+      "cost": "free",
+      "note": "GLM-4.5 Flash — Z.AI's free tier. Fast and no-cost; supports tools but the small/free tier is less reliable in complex multi-tool swarms — validate per-mind. Great for testing the Z.AI provider without spend."
+    },
+    {
+      "id": "z-ai/glm-5.2",
+      "label": "GLM 5.2 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Z.AI GLM-5.2 flagship served via TokenGO (self-operated inference at a discount; official API as fallback). OpenAI-compatible at https://api.thorbase.com/v1, Bearer auth, model field = vendor slug 'z-ai/glm-5.2'. 1M context. ~$1.26/$3.96 per 1M in/out. Top TokenGO pick for demanding agentic minds."
+    },
+    {
+      "id": "moonshotai/kimi-k2.6",
+      "label": "Kimi K2.6 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 262000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Moonshot Kimi K2.6 (text+vision) via TokenGO. Purpose-built for agentic tool use; tops tool-use benchmarks. 262K context. ~$0.61/$3.07 per 1M in/out. Slug 'moonshotai/kimi-k2.6'. Excellent agentic default."
+    },
+    {
+      "id": "deepseek/deepseek-v4-pro",
+      "label": "DeepSeek V4 Pro (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "DeepSeek V4 Pro (large MoE) via TokenGO, 1M context, strong long-horizon agentic coding. ~$0.43/$0.87 per 1M in/out — very cheap for its tier. Slug 'deepseek/deepseek-v4-pro'."
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash",
+      "label": "DeepSeek V4 Flash (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "DeepSeek V4 Flash via TokenGO, 1M context, reliable tool caller. Cheapest strong option here: ~$0.10/$0.20 per 1M in/out. Slug 'deepseek/deepseek-v4-flash'. Great high-volume default."
+    },
+    {
+      "id": "qwen/qwen3.5-397b-a17b",
+      "label": "Qwen3.5 397B A17B (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 262000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "Qwen3.5 397B-A17B MoE (text+vision) via TokenGO, strong instruction-following + agent tool use. 262K context. ~$0.40/$2.65 per 1M in/out. Slug 'qwen/qwen3.5-397b-a17b'."
+    },
+    {
+      "id": "minimax/minimax-m2.5",
+      "label": "MiniMax M2.5 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 197000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "MiniMax M2.5 via TokenGO, 197K context. Cheap (~$0.14/$0.81 per 1M in/out); verify tool-calling reliability in complex swarms. Slug 'minimax/minimax-m2.5'."
+    },
+    {
+      "id": "z-ai/glm-5.1",
+      "label": "GLM 5.1 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 203000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Z.AI GLM-5.1 via TokenGO, 203K context, agent-tuned. ~$0.88/$2.80 per 1M in/out. Slug 'z-ai/glm-5.1'. Cheaper step below 5.2."
+    },
+    {
+      "id": "z-ai/glm-5",
+      "label": "GLM 5 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 203000,
+      "tools": "reliable",
+      "cost": "low",
+      "note": "Z.AI GLM-5 via TokenGO, 203K context. ~$0.48/$1.54 per 1M in/out — cheapest of the GLM-5 line here. Slug 'z-ai/glm-5'."
+    },
+    {
+      "id": "deepseek/deepseek-v3.2",
+      "label": "DeepSeek V3.2 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 131000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "DeepSeek V3.2 (sparse-attention MoE) via TokenGO, 131K context. Very cheap (~$0.22/$0.33). DeepSeek tool-calling is good but verify in dense swarms. Slug 'deepseek/deepseek-v3.2'."
+    },
+    {
+      "id": "deepseek/deepseek-v3.1",
+      "label": "DeepSeek V3.1 (TokenGO)",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 164000,
+      "tools": "partial",
+      "cost": "low",
+      "note": "DeepSeek V3.1 via TokenGO, 164K context. ~$0.19/$0.71 per 1M in/out. Structured tool calling supported; verify per-mind. Slug 'deepseek/deepseek-v3.1'."
+    },
+    {
+      "id": "claude-sonnet-5",
+      "label": "Claude Sonnet 5",
+      "provider": "anthropic",
+      "hosting": "hosted"
+    },
+    {
+      "id": "openai/gpt-oss-20b",
+      "label": "GPT-OSS 20B",
+      "provider": "huggingface",
+      "hosting": "hosted"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-R1",
+      "label": "DeepSeek R1",
+      "provider": "huggingface",
+      "hosting": "hosted"
+    },
+    {
+      "id": "meta-llama/Llama-3.1-8B-Instruct",
+      "label": "Llama 3.1 8B",
+      "provider": "huggingface",
+      "hosting": "hosted"
+    },
+    {
+      "id": "Qwen/Qwen2.5-72B-Instruct",
+      "label": "Qwen2.5 72B",
+      "provider": "huggingface",
+      "hosting": "hosted"
+    },
+    {
+      "id": "mistralai/Mistral-Small-24B-Instruct-2501",
+      "label": "Mistral Small 24B",
+      "provider": "huggingface",
+      "hosting": "hosted"
+    },
+    {
+      "id": "anthropic/claude-sonnet-4.5",
+      "label": "Claude Sonnet 4.5",
+      "provider": "openrouter",
+      "hosting": "hosted"
+    },
+    {
+      "id": "kimi-k3",
+      "label": "Kimi K3 (flagship, 1M ctx)",
+      "provider": "moonshot",
+      "hosting": "hosted"
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "label": "Kimi K2.7 Code",
+      "provider": "moonshot",
+      "hosting": "hosted"
+    },
+    {
+      "id": "kimi-k2.7-code-highspeed",
+      "label": "Kimi K2.7 Code (highspeed)",
+      "provider": "moonshot",
+      "hosting": "hosted"
+    },
+    {
+      "id": "kimi-k2.6",
+      "label": "Kimi K2.6",
+      "provider": "moonshot",
+      "hosting": "hosted"
+    },
+    {
+      "id": "gpt-oss:20b",
+      "label": "gpt-oss 20B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "qwen2.5-coder:7b",
+      "label": "Qwen2.5 Coder 7B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "qwen2.5:14b",
+      "label": "Qwen2.5 14B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "llama3.1:8b",
+      "label": "Llama 3.1 8B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "hermes3:8b",
+      "label": "Hermes 3 8B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "xentriom/gemma-4-12B-coder-fable5-composer2.5-v1",
+      "label": "Gemma 4 12B Coder v1",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "xentriom/gemma-4-12B-agentic-fable5-composer2.5-v2",
+      "label": "Gemma 4 12B Agentic v2",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "nemotron-3.5-lightning:30b",
+      "label": "Nemotron 3.5 Lightning 30B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "muse-glimmer:30b",
+      "label": "Muse Glimmer 30B",
+      "provider": "ollama",
+      "hosting": "local"
+    },
+    {
+      "id": "claude-fable-5-1",
+      "label": "Claude Fable 5.1",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-09-01. 1,000K context. Tool calling, reasoning, image / pdf input. $10 in / $50 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "claude-opus-5",
+      "label": "Claude Opus 5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-07-24. 1,000K context. Tool calling, reasoning, image / pdf input. $5 in / $25 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gpt-6-astra",
+      "label": "GPT-6 Astra",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1050000,
+      "note": "Released 2026-09-04. 1,050K context. Tool calling, reasoning, image / pdf input. $10 in / $50 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gpt-5.6",
+      "label": "GPT-5.6",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1050000,
+      "note": "Released 2026-07-09. 1,050K context. Tool calling, reasoning, image / pdf input. $4 in / $20 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "label": "GPT-5.6 Luna",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1050000,
+      "note": "Released 2026-07-09. 1,050K context. Tool calling, reasoning, image / pdf input. $0.2 in / $1.2 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "label": "GPT-5.6 Sol",
+      "provider": "openai",
+      "hosting": "hosted",
+      "context": 1050000,
+      "note": "Released 2026-07-09. 1,050K context. Tool calling, reasoning, image / pdf input. $4 in / $20 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "qwen/qwen3.8-27b",
+      "label": "Qwen3.8 27B",
+      "provider": "groq",
+      "hosting": "hosted",
+      "context": 131042,
+      "note": "Released 2026-08-14. 131K context. Tool calling, reasoning, image input. $0.8 in / $4 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "qwen/qwen3.6-27b",
+      "label": "Qwen3.6 27B",
+      "provider": "groq",
+      "hosting": "hosted",
+      "context": 131072,
+      "note": "Released 2026-04-22. 131K context. Tool calling, reasoning, image input. $0.6 in / $3 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-09-02. 1,048K context. Tool calling, reasoning, image / video / audio / pdf input. $0.75 in / $3.75 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "label": "Gemini 3.7 Flash",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-08-13. 1,048K context. Tool calling, reasoning, image / video / audio / pdf input. $0.75 in / $3.75 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "label": "Gemini 3.5 Flash Lite",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-07-21. 1,048K context. Tool calling, reasoning, image / video / audio / pdf input. $0.3 in / $2.5 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "label": "Gemini 3.6 Flash",
+      "provider": "google",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-07-21. 1,048K context. Tool calling, reasoning, image / video / audio / pdf input. $0.75 in / $3.75 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "label": "DeepSeek V4.1 Flash",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-09-10. 1,048K context. Tool calling, reasoning, image input. $0.3 in / $1.2 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4-Flash-Vision-Exp",
+      "label": "DeepSeek V4 Flash Vision Exp",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-08-21. 1,048K context. Tool calling, reasoning, image input. $0.44 in / $1.32 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "Qwen/Qwen3.8-27B",
+      "label": "Qwen3.8 27B",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 262144,
+      "note": "Released 2026-08-14. 262K context. Tool calling, reasoning, image input. $0.4 in / $3 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "Qwen/Qwen3.8-2.4T-A95B",
+      "label": "Qwen3.8 2.4T A95B",
+      "provider": "huggingface",
+      "hosting": "hosted",
+      "context": 262144,
+      "note": "Released 2026-08-12. 262K context. Tool calling, reasoning. $2.5 in / $6.25 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "label": "GLM-5.3-FlashX",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-09-18. 1,000K context. Tool calling, reasoning, image / video / pdf input. $0.37 in / $1.25 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "glm-5.3-flash",
+      "label": "GLM-5.3-Flash",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-08-26. 1,000K context. Tool calling, reasoning, image / video / pdf input. $0.15 in / $0.5 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "glm-5.3",
+      "label": "GLM-5.3",
+      "provider": "zai",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-08-14. 1,000K context. Tool calling, reasoning. $1.4 in / $4.4 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "z-ai/glm-5.3-flash",
+      "label": "GLM-5.3-Flash",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-08-26. 1,000K context. Tool calling, reasoning, image / video / pdf input. $0.07 in / $0.03 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "z-ai/glm-5.3",
+      "label": "GLM-5.3",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-08-14. 1,000K context. Tool calling, reasoning. $1.4 in / $4.4 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "moonshotai/kimi-k3",
+      "label": "Kimi K3",
+      "provider": "tokengo",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-07-16. 1,048K context. Tool calling, reasoning, image / video input. $3 in / $15 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "deepseek/deepseek-v4.1-flash",
+      "label": "DeepSeek V4.1 Flash",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 1048576,
+      "note": "Released 2026-09-10. 1,048K context. Tool calling, reasoning, image input. $0.15 in / $0.6 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "openai/gpt-6-astra",
+      "label": "GPT-6 Astra",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 1050000,
+      "note": "Released 2026-09-04. 1,050K context. Tool calling, reasoning, image / pdf input. $10 in / $50 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "openai/gpt-6-astra-pro",
+      "label": "GPT-6 Astra Pro",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 1050000,
+      "note": "Released 2026-09-04. 1,050K context. Tool calling, reasoning, pdf / image input. $10 in / $50 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "qwen/qwen3.8-max-0902",
+      "label": "Qwen3.8 Max 0902",
+      "provider": "openrouter",
+      "hosting": "hosted",
+      "context": 1000000,
+      "note": "Released 2026-09-02. 1,000K context. Tool calling, reasoning, image / video input. $2 in / $6 out per MTok. Listed automatically from models.dev.",
+      "synced": "models.dev"
+    },
+    {
+      "id": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "high",
+      "note": "The current Opus and the Anthropic default. 1M context, 128K max output. Thinking always on (effort is the only dial, default medium); no temperature, no forced tool_choice. $4/$20 per MTok."
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "label": "Claude Sonnet 5.5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "tools": "reliable",
+      "cost": "med",
+      "note": "The current Sonnet: speed and capability for everyday coding and agent work. 1M context, 128K max output. No temperature, no forced tool_choice. $2/$10 per MTok."
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "label": "Claude Haiku 5.5",
+      "provider": "anthropic",
+      "hosting": "hosted",
+      "context": 1000000,
+      "cost": "low",
+      "note": "The current Haiku: fastest and cheapest Claude. 1M context, 128K max output. Temperature must be left unset. $0.10/$0.50 per MTok (up to 100K-token prompts)."
+    }
+  ],
+  "defaults": {
+    "workers_ai": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "free_local": "qwen2.5-coder:7b",
+    "recommended_paid": "claude-opus-4-8"
+  }
+}

@@ -1,0 +1,51 @@
+# Zig build output, cache, and fetched dependencies (deps come from build.zig.zon)
+zig-out/
+.zig-cache/
+zig-cache/
+zig-global-cache/
+zig-pkg/
+
+# toolchains the build scripts bootstrap into the tree (lib-deps.sh)
+.zig/
+.zig-dl/
+.neuron-src/
+rustup-init.exe
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Runtime data
+data/
+sets/
+neurons.db
+neurons.db-*
+server-config.json
+
+# Secrets: never commit. Keys live here or in the environment.
+keys.env
+*.key
+.env
+.env.*
+!.env.example
+
+# The memory-engine binary is a build artifact / release asset, not source. Place it at bin/neuron[.exe].
+bin/*
+!bin/.gitkeep
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+screenshot*.png
+
+# Release build output and staging
+dist/
+.release-stage/
+.release-smoke/
+.release-check.json
+.veil-update-*/
+
+# Partner Center identity is local release configuration.
+packaging/windows/store-identity.json

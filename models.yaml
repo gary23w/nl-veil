@@ -1,0 +1,416 @@
+# models.yaml — THE model catalog. One file, every menu.
+#
+# Ingested at BUILD time: embedded into the server AND the desk (src/worker/modelcfg.zig parses it), so
+# the chat Settings dropdowns, the Swarm deploy form, the Tasks model override, and the server's own
+# provider logic (keyless deploys, local-model detection, default models) all read THIS list. Edit here,
+# rebuild, and every menu updates together. The desk's "default (your chat model)" options in Deploy and
+# Tasks are unaffected — they inherit whatever the user picked in Settings, which itself comes from here.
+#
+# FORMAT (a deliberate YAML subset the in-tree parser understands — keep to it):
+#   - two-space indentation, exactly as below; full-line comments (#) and blank lines are fine
+#   - scalar values may be bare or "double-quoted" (quote anything with a leading @ or a colon)
+#   - booleans are the words true / false
+#
+# ORDER MATTERS: the desk persists dropdown selections as INDICES into this list. Append new providers
+# at the END; never reorder or remove without a settings-key migration.
+#
+# Per-provider flags:
+#   needs_key      the UI requires an API key field
+#   needs_account  the base URL carries an {account} placeholder (Cloudflare Workers AI)
+#   keyless        the SERVER accepts a deploy without a key (local endpoints / server-side creds)
+#   local          the provider runs on the user's machine (no internet egress)
+#   sync           models.dev/<provider id> [confirming sources]: the daily models-sync workflow
+#                  (scripts/sync-models.py) keeps the provider's newest releases in a "# >>> synced" block at the
+#                  END of its model list, rewritten on every run; everything above it is hand-written and the
+#                  sync never touches it. No API key is ever used: a model is added only once a FREE source
+#                  confirms it — the provider's own /models if that answers without a key, otherwise its docs
+#                  page (as models.dev links it) or a source listed after the models.dev one: litellm/<provider>
+#                  (LiteLLM's open catalog) or the URL of a public model page (quote the line: URLs hold colons).
+#                  Keep a synced model by moving it above the block; reject one in scripts/sync-models.ignore.
+#
+# Per-model OPTIONAL capacity metadata (drives the size-adaptive prompts — see modelcfg.senseModel):
+#   params_b       parameter count in billions (rounded)
+#   ctx_k          context window in K tokens
+#   tier           explicit prompt-tier pin: small | mid | large (wins over every inference)
+# Only state what the model id itself doesn't already say — names like "8b"/"70b"/"128k" are sensed
+# automatically, hosted frontier names default to large, local unnamed models default to small.
+
+defaults:
+  local_model: gpt-oss:20b
+  cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+
+providers:
+  - key: anthropic
+    label: Anthropic (Claude)
+    base: https://api.anthropic.com/v1
+    needs_key: true
+    sync: models.dev/anthropic litellm/anthropic
+    # The first row is the provider's default model. No Claude model since Opus 4.7 takes temperature (Anthropic
+    # answers "temperature is deprecated for this model."): llm.zig's quirk heal drops it on that first 400.
+    models:
+      - id: claude-opus-5-5
+        label: Claude Opus 5.5
+      - id: claude-sonnet-5-5
+        label: Claude Sonnet 5.5
+      - id: claude-haiku-5-5
+        label: Claude Haiku 5.5
+      - id: claude-fable-5-1
+        label: Claude Fable 5.1
+      - id: claude-opus-5
+        label: Claude Opus 5
+      - id: claude-opus-4-8
+        label: Claude Opus 4.8
+      - id: claude-fable-5
+        label: Claude Fable 5
+      - id: claude-sonnet-5
+        label: Claude Sonnet 5
+      - id: claude-haiku-4-5
+        label: Claude Haiku 4.5
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      # <<< synced
+
+  - key: openai
+    label: OpenAI (GPT)
+    base: https://api.openai.com/v1
+    needs_key: true
+    sync: models.dev/openai litellm/openai
+    models:
+      - id: gpt-5
+        label: GPT-5
+      - id: gpt-4.1
+        label: GPT-4.1
+      - id: gpt-4.1-mini
+        label: GPT-4.1 mini
+      - id: gpt-4.1-nano
+        label: GPT-4.1 nano
+      - id: o4-mini
+        label: o4-mini
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: gpt-6-astra
+        label: GPT-6 Astra
+      - id: gpt-5.6
+        label: GPT-5.6
+      - id: gpt-5.6-luna
+        label: GPT-5.6 Luna
+      - id: gpt-5.6-sol
+        label: GPT-5.6 Sol
+      # <<< synced
+
+  - key: ollama
+    label: Ollama (local - no key)
+    base: http://localhost:11434/v1
+    needs_key: false
+    keyless: true
+    local: true
+    models:
+      - id: gpt-oss:20b
+        label: gpt-oss 20B
+      - id: qwen2.5-coder:7b
+        label: Qwen2.5 Coder 7B
+      - id: qwen2.5:14b
+        label: Qwen2.5 14B
+      - id: llama3.1:8b
+        label: Llama 3.1 8B
+      - id: hermes3:8b
+        label: Hermes 3 8B
+      # Appended, per the ORDER MATTERS note at the top. No params_b/tier pinned: "12B" is in both ids
+      # and paramsTenthsFromId reads the suffix case-insensitively, so senseModel already tiers these.
+      - id: xentriom/gemma-4-12B-coder-fable5-composer2.5-v1
+        label: Gemma 4 12B Coder v1
+      - id: xentriom/gemma-4-12B-agentic-fable5-composer2.5-v2
+        label: Gemma 4 12B Agentic v2
+      # Two 30B agentic locals, appended per the ORDER MATTERS note. Both carry "30b" in the id, so
+      # paramsTenthsFromId reads 30 and senseModel tiers them MID -- fuller doctrine than the 12B's compact
+      # tier, short of the frontier treatment. That is the intent; no params_b/tier pin needed.
+      #
+      # ctx_k IS DELIBERATELY NOT STATED, though both cards advertise a big window (Nemotron 1M, Muse
+      # Glimmer 128K). servingWindowTokens() answers only for the BUILT-IN engine and returns null for
+      # Ollama by design ("a provider whose window this process does not serve and cannot know"), so a
+      # stated ctx_k here would be the ONLY input to workingBudgetBytes -- no runtime override, no cap.
+      # Ollama serves its own num_ctx, far below either card's maximum unless the user raises it, so
+      # claiming the datasheet number would tell the engine "roomy, do not tighten" while the runtime
+      # silently truncates. engine.zig is explicit that the other direction is the safe one: "under-
+      # estimating the window is the safe direction -- it folds early rather than overflowing." Omitting
+      # takes the mid-tier default (32K): conservative, and what every other local entry already gets.
+      #
+      # NVIDIA Nemotron 3.5 Lightning -- 30B total / 3B active MoE, tool calling, no vision. TOTAL params
+      # are what the catalog reads (see the qwen3.5-397b-a17b test), which is the tiering wanted here too.
+      - id: nemotron-3.5-lightning:30b
+        label: Nemotron 3.5 Lightning 30B
+      # Meta Muse Glimmer -- 30B, tool calling. The card also advertises a perception encoder, but the veil
+      # routes images through OCR + pixel-RAG and never asks a model to describe a picture, so its vision
+      # is not surfaced here and nothing downstream changes.
+      - id: muse-glimmer:30b
+        label: Muse Glimmer 30B
+
+  # workers-ai used to sit HERE. It was commented out while nothing could use it, and the desk persists
+  # provider indices (see ORDER MATTERS above), so it could not come back to this slot — it now lives at
+  # the very END of the list, which appends a fresh index instead of shifting every provider below.
+
+  - key: groq
+    label: Groq
+    base: https://api.groq.com/openai/v1
+    needs_key: true
+    sync: models.dev/groq litellm/groq
+    models:
+      - id: llama-3.3-70b-versatile
+        label: Llama 3.3 70B versatile
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: qwen/qwen3.8-27b
+        label: Qwen3.8 27B
+      - id: qwen/qwen3.6-27b
+        label: Qwen3.6 27B
+      # <<< synced
+
+  - key: deepseek
+    label: DeepSeek
+    base: https://api.deepseek.com/v1
+    needs_key: true
+    sync: models.dev/deepseek litellm/deepseek
+    models:
+      - id: deepseek-v4-flash
+        label: DeepSeek V4 Flash
+      - id: deepseek-v4-pro
+        label: DeepSeek V4 Pro
+      - id: deepseek-chat
+        label: DeepSeek Chat
+      # NO ":fim" ENTRY HERE, deliberately. A `deepseek-v4-pro:fim` option shipped briefly and was removed:
+      # DeepSeek's /beta/completions is Fill-In-the-Middle, which its own guide describes as "commonly used
+      # for content completion, code completion" and NOT for chat — `prompt` is a code PREFIX and `suffix` is
+      # the code that follows, capped at 4K. Selecting it as a chat role meant feeding a flattened transcript
+      # to a code-completion endpoint that has no tool_calls channel, so the model could only ever NARRATE
+      # actions ("Let me click the button") while nothing ran, and it happily completed the rest of the
+      # transcript — inventing extra Assistant turns and fake tool results. deepseek-v4-pro above is the SAME
+      # model on /chat/completions with a real tool channel; use that for chat.
+      # If FIM is wanted, it belongs behind a code-completion feature that sends a real prompt/suffix pair,
+      # not in the model dropdown. Docs: https://api-docs.deepseek.com/guides/fim_completion/
+
+  - key: google
+    label: Google Gemini
+    base: https://generativelanguage.googleapis.com/v1beta/openai
+    needs_key: true
+    sync: models.dev/google litellm/gemini
+    models:
+      - id: gemini-3.5-flash
+        label: Gemini 3.5 Flash
+      - id: gemini-3.1-pro-preview
+        label: Gemini 3.1 Pro (preview)
+      - id: gemini-2.5-flash
+        label: Gemini 2.5 Flash
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: gemini-3.8-flash
+        label: Gemini 3.8 Flash
+      - id: gemini-3.7-flash
+        label: Gemini 3.7 Flash
+      - id: gemini-3.5-flash-lite
+        label: Gemini 3.5 Flash Lite
+      - id: gemini-3.6-flash
+        label: Gemini 3.6 Flash
+      # <<< synced
+
+  - key: mock
+    label: Mock (dry run - no calls)
+    base: ""
+    needs_key: false
+    keyless: true
+    local: true
+    models:
+      # dry runs exercise the FULL prompt shape — pin large so mock output never depends on tier scaling
+      - id: mock
+        label: mock
+        tier: large
+
+  # Hugging Face Inference Providers — one hf_ token routes to hundreds of open models across partner
+  # providers. OpenAI-compatible, so it flows through the standard BYOK path. A model id may carry a
+  # ":provider"/":cheapest" suffix to pin routing.
+  - key: huggingface
+    label: Hugging Face (Inference Providers)
+    base: https://router.huggingface.co/v1
+    needs_key: true
+    sync: models.dev/huggingface
+    models:
+      - id: openai/gpt-oss-120b
+        label: GPT-OSS 120B
+      - id: openai/gpt-oss-20b
+        label: GPT-OSS 20B
+      - id: deepseek-ai/DeepSeek-V3-0324
+        label: DeepSeek V3
+      - id: deepseek-ai/DeepSeek-R1
+        label: DeepSeek R1
+      - id: meta-llama/Llama-3.3-70B-Instruct
+        label: Llama 3.3 70B
+      - id: meta-llama/Llama-3.1-8B-Instruct
+        label: Llama 3.1 8B
+      - id: Qwen/Qwen2.5-72B-Instruct
+        label: Qwen2.5 72B
+      - id: Qwen/Qwen2.5-Coder-32B-Instruct
+        label: Qwen2.5 Coder 32B
+      - id: mistralai/Mistral-Small-24B-Instruct-2501
+        label: Mistral Small 24B
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: deepseek-ai/DeepSeek-V4.1-Flash
+        label: DeepSeek V4.1 Flash
+      - id: deepseek-ai/DeepSeek-V4-Flash-Vision-Exp
+        label: DeepSeek V4 Flash Vision Exp
+      - id: Qwen/Qwen3.8-27B
+        label: Qwen3.8 27B
+      - id: Qwen/Qwen3.8-2.4T-A95B
+        label: Qwen3.8 2.4T A95B
+      # <<< synced
+
+  # Z.AI (Zhipu) GLM family — OpenAI-compatible chat/completions at /api/paas/v4, Bearer-auth. Flows through
+  # the standard BYOK path (like DeepSeek/Groq); glm-4.5-flash is the free tier. Docs: https://docs.z.ai
+  - key: zai
+    label: Z.AI (GLM)
+    base: https://api.z.ai/api/paas/v4
+    needs_key: true
+    sync: models.dev/zai litellm/zai
+    models:
+      - id: glm-5.2
+        label: GLM-5.2
+      - id: glm-4.6
+        label: GLM-4.6
+      - id: glm-4.5
+        label: GLM-4.5
+      - id: glm-4.5-air
+        label: GLM-4.5 Air
+      - id: glm-4.5-flash
+        label: GLM-4.5 Flash (free)
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: glm-5.3-flashx
+        label: GLM-5.3-FlashX
+      - id: glm-5.3-flash
+        label: GLM-5.3-Flash
+      - id: glm-5.3
+        label: GLM-5.3
+      # <<< synced
+
+  # TokenGO (API host: api.thorbase.com) — OpenAI-compatible aggregator running discounted self-operated
+  # inference for Moonshot / Z.AI / DeepSeek / Qwen / MiniMax. Bearer auth; model ids are vendor/model slugs.
+  # $5 free test credits on signup. Docs: https://tokengo.com/docs
+  - key: tokengo
+    label: TokenGO
+    base: https://api.thorbase.com/v1
+    needs_key: true
+    sync: "models.dev/tokengo https://www.tokengo.com/models"
+    models:
+      - id: z-ai/glm-5.2
+        label: GLM 5.2
+      - id: moonshotai/kimi-k2.6
+        label: Kimi K2.6
+      - id: deepseek/deepseek-v4-pro
+        label: DeepSeek V4 Pro
+      - id: deepseek/deepseek-v4-flash
+        label: DeepSeek V4 Flash
+      - id: qwen/qwen3.5-397b-a17b
+        label: Qwen3.5 397B A17B
+      - id: minimax/minimax-m2.5
+        label: MiniMax M2.5
+      - id: z-ai/glm-5.1
+        label: GLM 5.1
+      - id: z-ai/glm-5
+        label: GLM 5
+      - id: deepseek/deepseek-v3.2
+        label: DeepSeek V3.2
+      - id: deepseek/deepseek-v3.1
+        label: DeepSeek V3.1
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: z-ai/glm-5.3-flash
+        label: GLM-5.3-Flash
+      - id: z-ai/glm-5.3
+        label: GLM-5.3
+      - id: moonshotai/kimi-k3
+        label: Kimi K3
+      # <<< synced
+
+  # OpenRouter — one key, hundreds of models across every vendor, OpenAI-compatible (Bearer auth). The headline
+  # is openrouter/free: OpenRouter's OWN rotating free-tier router — it selects a currently-free model at random
+  # on every request (their free list is grant/web3-subsidized and churns, so a server-side rotator never goes
+  # stale). A few specific :free pins + openrouter/auto (meta-routes to the best model) round it out. Free models
+  # still need an OpenRouter key and may require enabling free-model/training consent in OpenRouter privacy
+  # settings. Docs: https://openrouter.ai/docs
+  - key: openrouter
+    label: OpenRouter
+    base: https://openrouter.ai/api/v1
+    needs_key: true
+    sync: models.dev/openrouter
+    models:
+      # the rotating router can hand back anything from an 8B to a frontier model — pin the compact
+      # prompt tier so the weakest draw still works (a large draw just gets the leaner doctrine)
+      - id: openrouter/free
+        label: Free (rotating free tier)
+        tier: small
+      - id: meta-llama/llama-3.3-70b-instruct:free
+        label: Llama 3.3 70B (free)
+      - id: qwen/qwen3-coder:free
+        label: Qwen3 Coder (free)
+      - id: openai/gpt-oss-20b:free
+        label: GPT-OSS 20B (free)
+      - id: openrouter/auto
+        label: Auto Router (best model)
+      - id: deepseek/deepseek-chat-v3.1
+        label: DeepSeek V3.1
+      - id: qwen/qwen3-235b-a22b
+        label: Qwen3 235B A22B
+      - id: moonshotai/kimi-k2
+        label: Kimi K2
+      - id: anthropic/claude-sonnet-4.5
+        label: Claude Sonnet 4.5
+      # >>> synced from models.dev by scripts/sync-models.py — rewritten every run; move an entry above this line to keep it
+      - id: deepseek/deepseek-v4.1-flash
+        label: DeepSeek V4.1 Flash
+      - id: openai/gpt-6-astra
+        label: GPT-6 Astra
+      - id: openai/gpt-6-astra-pro
+        label: GPT-6 Astra Pro
+      - id: qwen/qwen3.8-max-0902
+        label: Qwen3.8 Max 0902
+      # <<< synced
+
+  # Moonshot AI (Kimi) — the FIRST-party Kimi API, OpenAI-compatible chat/completions with Bearer auth (so it
+  # flows through the standard BYOK path like DeepSeek/Z.AI). kimi-k3 is the flagship (2.8T params, 1M-token
+  # context, reasoning + vision); the k2.x line is coding / agent. ONLY these four ids exist on the live API
+  # (GET /v1/models, verified 2026-07-17) — the legacy moonshot-v1-* ids and kimi-k2.5 return "Not found the
+  # model or Permission denied", so listing them just hands the user a dead dropdown entry.
+  # Docs: https://platform.kimi.ai/docs/guide/kimi-k3-quickstart
+  - key: moonshot
+    label: Kimi (Moonshot AI)
+    base: https://api.moonshot.ai/v1
+    needs_key: true
+    sync: models.dev/moonshotai litellm/moonshot
+    models:
+      - id: kimi-k3
+        label: Kimi K3 (flagship, 1M ctx)
+      - id: kimi-k2.7-code
+        label: Kimi K2.7 Code
+      - id: kimi-k2.7-code-highspeed
+        label: Kimi K2.7 Code (highspeed)
+      - id: kimi-k2.6
+        label: Kimi K2.6
+
+
+  # Cloudflare Workers AI via its OpenAI-compatible endpoint — the provider "Log in with Cloudflare"
+  # serves. Three credential paths, in the order the server tries them: the user's OAuth login
+  # (cf_oauth.resolveToken — no pasted key, base+token resolved from the sealed vault), a pasted API
+  # token + account id (needs_key/needs_account: the {account} placeholder in the base), or the blank
+  # "cloudflare" sentinel a server configured with NL_CF_ACCOUNT_ID + NL_WORKERS_AI_TOKEN swaps for its
+  # own included credentials (that server-side fallback is why keyless=true). Workers AI has a FREE
+  # daily allocation (10k neurons/day as of 2026) — no paid plan needed for the base tier.
+  #
+  # THE MODEL LIST IS DELIBERATELY NOT HERE. Workers AI's catalog is fetched LIVE from the signed-in
+  # account (GET /api/v1/oauth/cloudflare/models -> Cloudflare's /ai/models/search) and swapped into
+  # every menu; a yaml copy would only ever be a stale shadow of it. The single entry below is the
+  # BOOTSTRAP default (defaults.cf_model) so the picker has one honest row before login and the
+  # server-creds sentinel path has a model to force — it is not a catalog.
+  # Re-added at the END, per the ORDER MATTERS note — its old slot (after ollama) is gone for good,
+  # an index once shifted must never shift back.
+  - key: workers-ai
+    label: Cloudflare Workers AI
+    base: https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1
+    needs_key: true
+    needs_account: true
+    keyless: true
+    models:
+      - id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+        label: Llama 3.3 70B (log in to see your live list)
+        ctx_k: 24

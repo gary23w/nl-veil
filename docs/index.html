@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Garrett</title>
+<meta name="description" content="Agent Garrett: the desktop app. Sign in with your Agent Garrett account and work from your own computer.">
+<link rel="icon" href="icon.png">
+<link rel="canonical" href="https://agent.garrettstimpson.ca/">
+<style>
+:root{color-scheme:dark;--bg:#000;--text:#f3f7f1;--muted:#a3b6a8;--line:#303030;--accent:#00ef72;--focus:#9effbd;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+@media (prefers-color-scheme:light){:root{color-scheme:light;--bg:#fff;--text:#252525;--muted:#555;--line:rgba(0,0,0,.2);--accent:#111;--focus:#111}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 var(--mono)}
+main{max-width:720px;margin:0 auto;padding:clamp(40px,10vh,120px) 24px 64px}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:.04em;margin-bottom:48px}
+.brand img{width:32px;height:32px}
+.eyebrow{margin:0 0 18px;color:var(--muted);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+h1{margin:0 0 20px;color:var(--accent);font-size:clamp(30px,5vw,44px);line-height:1.2;letter-spacing:-.045em}
+p{margin:0 0 24px}
+ul{margin:0 0 32px;padding-left:20px}
+li{margin:6px 0}
+.actions{display:flex;flex-wrap:wrap;gap:20px;margin:32px 0}
+.button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:10px 18px;border:1px solid var(--accent);color:var(--text);font-weight:700;text-decoration:none}
+.button.secondary{border-color:var(--line);color:var(--muted)}
+.button:hover,.button:focus-visible{border-color:var(--focus);color:var(--focus);outline:none}
+footer{margin-top:64px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="icon.png" alt=""><span>Agent Garrett</span></div>
+  <p class="eyebrow">Desktop app</p>
+  <h1>Agent Garrett, on your own computer</h1>
+  <p>Sign in with your Agent Garrett account. Chat, scheduled tasks and swarms run on Agent Garrett's hosted model, and the tools they call run on your machine.</p>
+  <ul>
+    <li>A chat that runs commands, reads and writes files, and fetches pages for you</li>
+    <li>Your web app chats, in the same list</li>
+    <li>Your plan, usage and account settings, inside the app</li>
+  </ul>
+  <div class="actions">
+    <a class="button" href="https://agent.garrettstimpson.ca/">Go to Agent Garrett</a>
+    <a class="button secondary" href="https://github.com/gary23w/agent-garrett/releases/latest">Desktop app on GitHub</a>
+  </div>
+  <footer>This address used to host nl-veil. That project is kept on the <a href="https://github.com/gary23w/agent-garrett/tree/legacy">legacy branch</a>.</footer>
+</main>
+</body>
+</html>

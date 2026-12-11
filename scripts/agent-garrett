@@ -1,0 +1,29 @@
+#!/bin/sh
+# agent-garrett - the front door. Alone it runs the app; with a verb it drives the running server
+# over its API. Everything is the compiled `agent-garrett` binary (the CLI is built in). The installer
+# symlinks this shim into ~/.local/bin, so resolve symlinks back to the real repo before locating the
+# binary: this file lives in scripts/, the repo is one level up.
+SRC=$0
+while [ -h "$SRC" ]; do
+  T=$(readlink "$SRC")
+  case $T in /*) SRC=$T ;; *) SRC=$(dirname "$SRC")/$T ;; esac
+done
+DIR="$(cd "$(dirname "$SRC")/.." && pwd)"
+
+# Prefer a checkout build, then a release bundle's binary laid at the repo root.
+BIN="$DIR/zig-out/bin/agent-garrett"
+[ -x "$BIN" ] || BIN="$DIR/agent-garrett"
+
+if [ ! -x "$BIN" ]; then
+  # Fresh checkout: build once. Needs zig 0.16+ on PATH.
+  if command -v zig >/dev/null 2>&1; then
+    echo "agent-garrett: building the binary (first run)..." >&2
+    ( cd "$DIR" && zig build --release=fast ) || { echo "agent-garrett: build failed — install zig 0.16+ and retry" >&2; exit 1; }
+    BIN="$DIR/zig-out/bin/agent-garrett"
+  else
+    echo "agent-garrett: no binary and no zig on PATH. Install zig 0.16+ then run 'zig build --release=fast' in $DIR" >&2
+    exit 1
+  fi
+fi
+
+exec "$BIN" "$@"

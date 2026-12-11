@@ -1,0 +1,1311 @@
+/* ============================================================================
+   the veil — web client
+   The design system is the desk's, ported: every colour below is lifted from
+   desk/src/theme.zig so the two clients read as one product. LIGHT is the
+   default there (theme.zig:94, store.zig:105) and it is the default here.
+   ========================================================================= */
+
+:root {
+  /* ---- palette: light (theme.zig Palette.light) ---- */
+  --bg:      #f5f7fb;
+  --bg-dark: #e9edf5;
+  --bg-hl:   #dfe7f4;
+  --bg-sel:  #cfdcf3;
+  --fg:      #14182b;
+  --fg-dim:  #46557a;
+  --comment: #6d7a99;
+  --border:  #d3dbe9;
+  --blue:    #2f6feb;
+  --cyan:    #0b84a5;
+  --green:   #2f8f46;
+  --magenta: #8a3ffc;
+  --orange:  #c27a00;
+  --red:     #c93a4a;
+  --yellow:  #a06a00;
+  --teal:    #0f8a83;
+
+  /* ---- semantic aliases: name things by job, not by hue ---- */
+  --surface:          var(--bg);
+  --surface-raised:   var(--bg-dark);
+  --surface-hover:    var(--bg-hl);
+  --surface-selected: var(--bg-sel);
+  --text:             var(--fg);
+  --text-secondary:   var(--fg-dim);
+  --text-muted:       var(--comment);
+  --accent:           var(--blue);
+  --danger:           var(--red);
+  --success:          var(--green);
+  --warn:             var(--orange);
+  --brand:            var(--magenta);
+
+  /* derived fills — the desk alpha-blends these over bg_hl at draw time */
+  --code-bg:       color-mix(in srgb, var(--bg-hl) 67%, transparent);
+  --chip-bg:       color-mix(in srgb, var(--bg-hl) 82%, transparent);
+  --table-head-bg: color-mix(in srgb, var(--bg-hl) 51%, transparent);
+  --table-zebra:   color-mix(in srgb, var(--bg-hl) 22%, transparent);
+  --tonal:         color-mix(in srgb, var(--accent) 14%, transparent);
+  --tonal-hover:   color-mix(in srgb, var(--accent) 25%, transparent);
+  --on-accent:     #fafbff;
+  /* chat roles */
+  --role-user:      var(--cyan);
+  --role-assistant: var(--magenta);
+  --role-thought:   var(--comment);
+
+  /* syntax tokens */
+  --syn-keyword:  var(--magenta);
+  --syn-type:     var(--cyan);
+  --syn-string:   var(--green);
+  --syn-number:   var(--orange);
+  --syn-comment:  var(--comment);
+  --syn-function: var(--blue);
+  --syn-default:  var(--fg-dim);
+
+  /* ---- type ---- */
+  --font-ui: Calibri, Corbel, Candara, "Segoe UI", -apple-system, "Helvetica Neue",
+             "DejaVu Sans", "Liberation Sans", sans-serif;
+  --font-mono: Consolas, "Lucida Console", Menlo, "SF Mono", "DejaVu Sans Mono",
+               "Liberation Mono", monospace;
+
+  --text-scale: 1;          /* user setting; desk clamps 0.8-1.3 */
+  --fs-display: 26px;
+  --fs-title:   20px;
+  --fs-h1:      22px;
+  --fs-h2:      19px;
+  --fs-h3:      17px;
+  --fs-body:    14px;
+  --fs-ui:      13px;
+  --fs-small:   12px;
+  --fs-micro:   11px;
+  --lh-body:    1.5;
+
+  /* ---- geometry (theme.zig:171-179) ---- */
+  --pad:     16px;
+  --pad-in:  12px;
+  --gap:     12px;
+  --radius:      7px;
+  --radius-btn:  8px;
+  --radius-pill: 999px;
+  --field-h:  34px;
+  --topbar-h: 52px;
+  --navbar-h: 56px;   /* mobile bottom nav */
+
+  color-scheme: light;
+}
+
+/* The toggle wins in BOTH directions, so a user who picks light on a dark OS
+   keeps light. System preference only decides the unset case, which app.js
+   resolves at boot by stamping data-theme. */
+:root[data-theme="dark"] {
+  --bg:      #1a1b26;
+  --bg-dark: #16161e;
+  --bg-hl:   #1f2335;
+  --bg-sel:  #283457;
+  --fg:      #e9edfa;
+  --fg-dim:  #a9b1d6;
+  --comment: #565f89;
+  --border:  #292e42;
+  --blue:    #7aa2f7;
+  --cyan:    #7dcfff;
+  --green:   #9ece6a;
+  --magenta: #bb9af7;
+  --orange:  #ff9e64;
+  --red:     #f7768e;
+  --yellow:  #e0af68;
+  --teal:    #2ac3de;
+  --on-accent: #141620;
+  color-scheme: dark;
+}
+
+/* A fetched theme may ask for its monospace face across the whole UI, not just
+   code blocks — the desk's mono_ui flag. applyTheme() toggles this class on
+   <html> when the active theme sets it; every other theme keeps the default
+   --font-ui. The full palette itself is applied inline by app.js from the
+   /api/v1/themes endpoint, so there is nothing else theme-specific to add here. */
+:root.mono-ui, .mono-ui { --font-ui: var(--font-mono); }
+
+/* Matrix is the Agent Garrett blog's theme (the site's docs/css/theme.css holds the same values). Its sixteen
+   colours arrive with the palette; these are the parts a palette cannot say: the text on the accent, the mono
+   face (named, never bundled: the next one in the list is used where it is not installed), square corners, the
+   selection and the scrollbar. */
+:root[data-theme-id="matrix"] {
+  --on-accent: #03150a;
+  --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "Courier New", monospace;
+  --radius: 3px;
+  --radius-btn: 2px;
+}
+:root[data-theme-id="matrix"] ::selection { background: #00ef72; color: #000000; }
+:root[data-theme-id="matrix"] h1, :root[data-theme-id="matrix"] h2, :root[data-theme-id="matrix"] h3 { color: #f3f7f1; }
+:root[data-theme-id="matrix"] * { scrollbar-color: #174d2f transparent; }
+:root[data-theme-id="matrix"] ::-webkit-scrollbar-thumb { background: #174d2f; }
+:root[data-theme-id="matrix"] ::-webkit-scrollbar-thumb:hover { background: #16c56b; }
+
+/* ============================================================ base */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overscroll-behavior-y: none;   /* no rubber-band over a fixed app shell */
+}
+
+body {
+  font-family: var(--font-ui);
+  font-size: calc(var(--fs-body) * var(--text-scale));
+  line-height: var(--lh-body);
+  color: var(--text);
+  background: var(--surface);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;  /* iOS must not reflow text on rotate */
+}
+
+#app {
+  /* dvh, not vh: iOS Safari's vh includes the collapsing URL bar, which puts a
+     bottom-pinned composer underneath the browser chrome. */
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+::selection { background: var(--surface-selected); color: var(--text); }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+/* ============================================================ primitives */
+button, input, select, textarea {
+  font-family: inherit;
+  /* 16px on touch: anything smaller makes iOS zoom the viewport on focus, and
+     it never zooms back. Fine pointers get the smaller desk-native size. */
+  font-size: max(16px, calc(var(--fs-ui) * var(--text-scale)));
+  color: inherit;
+}
+@media (pointer: fine) {
+  button, input, select, textarea { font-size: calc(var(--fs-ui) * var(--text-scale)); }
+}
+
+button {
+  background: none; border: 0; cursor: pointer;
+  touch-action: manipulation;   /* kills the 300ms double-tap-zoom delay */
+}
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--field-h);
+  min-width: 44px;              /* touch target floor */
+  padding: 0 14px;
+  border-radius: var(--radius-btn);
+  background: var(--tonal);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background .13s ease, color .13s ease;
+}
+.btn:hover { background: var(--tonal-hover); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:disabled:hover { background: var(--tonal); }
+
+.btn-solid { background: var(--accent); color: var(--on-accent); }
+.btn-solid:hover { filter: brightness(1.08); }
+.btn-ghost { background: transparent; color: var(--text-secondary); }
+.btn-ghost:hover { background: var(--surface-hover); color: var(--text); }
+.btn-danger { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 26%, transparent); }
+.btn-sm { min-height: 28px; padding: 0 10px; font-size: calc(var(--fs-small) * var(--text-scale)); }
+
+/* Post — hand a line to the turn that is already running. It takes Send's place
+   mid-turn, so it is filled like Send rather than tonal: it IS the affirmative
+   action while a turn is live, and it sits beside Stop, which is destructive and
+   stays the only red thing on the row. */
+.btn-steer { background: var(--accent); color: var(--on-accent); }
+.btn-steer:hover { filter: brightness(1.08); }
+
+input[type=text], input[type=email], input[type=password], input[type=number], select, textarea {
+  width: 100%;
+  min-height: var(--field-h);
+  padding: 7px 11px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color .13s ease;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
+
+label, .label {
+  display: block;
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.panel {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.mono  { font-family: var(--font-mono); }
+.dim   { color: var(--text-secondary); }
+.muted { color: var(--text-muted); }
+.row   { display: flex; align-items: center; gap: var(--gap); }
+.grow  { flex: 1; min-width: 0; }   /* min-width:0 or flex children refuse to shrink */
+.hide  { display: none !important; }
+
+/* ============================================================ auth screen */
+.auth-wrap {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--pad);
+  overflow-y: auto;
+  background: radial-gradient(ellipse at 50% 20%, var(--tonal), transparent 70%);
+}
+.auth-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 26px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-btn) + 8px);
+  box-shadow: 0 16px 44px color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.auth-brand {
+  font-size: calc(var(--fs-h1) * var(--text-scale));
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+  letter-spacing: -.01em;
+}
+.auth-tag { color: var(--text-secondary); text-align: center; margin: 4px 0 20px; }
+.auth-card .field { margin-bottom: 14px; }
+.auth-actions { display: flex; gap: 10px; margin-top: 20px; }
+.auth-actions .btn { flex: 1; }
+.auth-msg {
+  margin-top: 14px; padding: 9px 11px; border-radius: var(--radius);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.auth-msg.err { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.auth-msg.ok  { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success); }
+
+/* ============================================================ top bar */
+.topbar {
+  flex: 0 0 auto;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: 0 var(--pad);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap;
+  font-weight: 700; font-size: calc(var(--fs-title) * var(--text-scale));
+  color: var(--text); letter-spacing: -.02em;
+}
+.brand small { font-weight: 400; font-size: calc(var(--fs-micro) * var(--text-scale)); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
+
+.status-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex: 0 0 auto; }
+.status-dot.on  { background: var(--success); }
+.status-dot.off { background: var(--danger); }
+/* Amber, not red: the veil server IS answering. Something between it and a model
+   is not, which is a different problem with a different fix. */
+.status-dot.warn { background: var(--warn); }
+
+.icon-btn {
+  width: 38px; height: 38px;
+  display: grid; place-items: center;
+  border-radius: var(--radius-btn);
+  color: var(--text-secondary);
+  flex: 0 0 auto;
+}
+.icon-btn:hover { background: var(--surface-hover); color: var(--text); }
+.icon-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ============================================================ tab nav (desktop) */
+.tabbar {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 0 var(--pad);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabbar::-webkit-scrollbar { display: none; }
+.tab {
+  padding: 9px 14px;
+  font-size: calc(var(--fs-ui) * var(--text-scale));
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ============================================================ view host */
+.view {
+  flex: 1;
+  min-height: 0;      /* the entire scroll story depends on this */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.scroller { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.pad { padding: var(--pad); }
+
+.empty {
+  display: grid; place-items: center;
+  padding: 40px 20px; text-align: center;
+  color: var(--text-muted);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+
+/* ============================================================ dashboard */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--gap);
+  margin-bottom: var(--gap);
+}
+.stat {
+  padding: 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.stat b {
+  display: block;
+  font-size: calc(var(--fs-display) * var(--text-scale));
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.stat span {
+  display: block; margin-top: 3px;
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.stat.good b { color: var(--success); }
+.stat.bad  b { color: var(--danger); }
+
+.section-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--gap);
+  margin: 22px 0 10px;
+}
+.section-head h2 { font-size: calc(var(--fs-h3) * var(--text-scale)); font-weight: 600; }
+
+.table-wrap { overflow-x: auto; border-radius: var(--radius); }
+table.data { width: 100%; border-collapse: collapse; font-size: calc(var(--fs-small) * var(--text-scale)); }
+table.data th {
+  text-align: left; padding: 8px 10px;
+  background: var(--table-head-bg);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted);
+  white-space: nowrap;
+}
+table.data td { padding: 8px 10px; border-top: 1px solid var(--border); white-space: nowrap; }
+table.data tr:nth-child(even) td { background: var(--table-zebra); }
+table.data td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 74px; }
+.bars i {
+  flex: 1; min-width: 3px;
+  background: color-mix(in srgb, var(--cyan) 45%, transparent);
+  border-radius: 2px 2px 0 0;
+}
+.bars i.today { background: var(--success); }
+.bars-axis {
+  display: flex; justify-content: space-between;
+  margin-top: 5px;
+  font-size: calc(var(--fs-micro) * var(--text-scale)); color: var(--text-muted);
+}
+
+/* ============================================================ mobile bottom nav */
+.mobilenav {
+  display: none;
+  flex: 0 0 auto;
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mobilenav button {
+  flex: 1;
+  min-height: var(--navbar-h);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 10px; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.mobilenav button.active { color: var(--accent); }
+.mobilenav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (max-width: 720px) {
+  .tabbar { display: none; }
+  .mobilenav { display: flex; }
+  .topbar { padding: 0 12px; }
+  .brand small { display: none; }
+  .pad { padding: 12px; }
+}
+
+/* ============================================================ toasts */
+.toasts {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 50;
+  pointer-events: none;
+}
+.toast {
+  min-width: 220px; max-width: min(340px, calc(100vw - 28px));
+  padding: 10px 13px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px -8px rgba(0,0,0,.4);
+  animation: toast-in .18s ease;
+}
+.toast.err { border-left-color: var(--danger); }
+.toast.ok  { border-left-color: var(--success); }
+.toast b { display: block; font-size: calc(var(--fs-ui) * var(--text-scale)); }
+.toast span { display: block; margin-top: 2px; font-size: calc(var(--fs-small) * var(--text-scale)); color: var(--text-secondary); }
+@media (max-width: 720px) { .toasts { top: calc(var(--topbar-h) + 9px); bottom: auto; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* ============================================================ chat layout
+   Desktop: a conversation rail beside the thread, mirroring the desk's left
+   pane (230px default, main.zig:1964). Phone: ONE column at a time — the rail
+   is the screen, and opening a thread slides to it. Two panes side by side on
+   a 375px screen is two unusable panes. */
+.chat { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+.chat-list {
+  /* The basis is set inline by applyRailWidth (see app.js) — going through a
+     custom property here left the computed basis pinned to the fallback. This
+     is only the starting value. */
+  flex-grow: 0;
+  flex-shrink: 0;
+  flex-basis: 260px;
+  display: flex; flex-direction: column;
+  min-height: 0;
+  /* min-width:0, and it is load-bearing. A flex item defaults to min-width:auto,
+     which refuses to render narrower than its CONTENT's min-content width — the
+     "+ New chat" button plus its collapse control put that floor around 300px.
+     The basis was being set to 137px and the pane still drew 300px wide, which
+     read as "the divider stops partway and will not go further". */
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+/* Same reason, one level down: these are the children that set the floor. */
+.chat-list-head { min-width: 0; }
+.chat-list-head .btn { min-width: 0; overflow: hidden; }
+.conv-row { min-width: 0; }
+.chat-list-head { display: flex; gap: 6px; padding: 10px 10px 6px; }
+#convScroll { padding: 0 7px 8px; }
+
+.conv-row {
+  display: block; width: 100%; text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
+  color: var(--text);
+  transition: background 130ms ease;
+}
+.conv-row:hover { background: var(--surface-hover); }
+.conv-row.active {
+  background: var(--tonal);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+}
+.conv-title { font-size: calc(var(--fs-ui) * var(--text-scale)); }
+.conv-row.active .conv-title { font-weight: 700; }
+
+/* Sub-chats: an inner drop-down under the primary conversation row ("<primary>__sN").
+   The chevron is a SIBLING of the row button (a button can't nest a button), floated over
+   its top-right corner; the row reserves space for it via .has-subs. */
+.conv-wrap { position: relative; }
+.conv-row.has-subs { padding-right: 52px; }
+.conv-sub-toggle {
+  position: absolute; top: 8px; right: 8px;
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 7px; border: 1px solid var(--border); border-radius: 10px;
+  background: none; color: var(--text-muted);
+  font-size: calc(var(--fs-micro) * var(--text-scale)); cursor: pointer;
+}
+.conv-sub-toggle:hover { background: var(--surface-hover); color: var(--text); }
+.conv-sub-toggle svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.4; transition: transform .12s ease; }
+.conv-sub-toggle.open svg { transform: rotate(90deg); }
+.conv-subs { margin-left: 16px; }
+.conv-row.conv-sub { padding: 7px 10px; }
+.conv-row.conv-sub .conv-title { font-size: calc(var(--fs-micro) * var(--text-scale) * 1.15); }
+.conv-sub-add { color: var(--text-muted); font-size: calc(var(--fs-micro) * var(--text-scale)); }
+.conv-sub-add:hover { color: var(--text); }
+.conv-meta {
+  display: flex; justify-content: space-between; gap: 8px; margin-top: 3px;
+  font-size: calc(var(--fs-micro) * var(--text-scale)); color: var(--text-muted);
+}
+
+/* Date tier in the rail — Today / Yesterday / This week / Earlier.
+   A whisper, not a heading. The rail is ~260px and can be dragged to 110px, so
+   the dashboard's .section-head (h2-sized, with its own row of controls) would
+   swamp the conversation titles it is meant to organise: micro type, muted, no
+   rule, no weight. Sticky, because the label earns its line only once you have
+   scrolled past the first row under it — and the fill is the rail's own colour,
+   there to stop the passing row showing through, not to draw a band. */
+.conv-group {
+  position: sticky; top: 0; z-index: 1;
+  padding: 11px 11px 4px;
+  background: var(--surface-raised);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  letter-spacing: .07em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+
+.chat-back { display: none; }
+.workspace-heading .icon-btn:disabled { opacity: .38; cursor: default; background: transparent; }
+.workspace-message.error .host-activity { color: var(--danger); }
+
+.workspace-notice { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 14px; padding: 20px 0; text-align: center; color: var(--text-secondary); }
+.workspace-welcome .workspace-setup {
+  max-width: none;
+  margin-top: 16px;
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-ui) * var(--text-scale));
+}
+.workspace-setup .cf-cloud { width: 13px; height: 13px; color: #f6821f; vertical-align: -2px; margin-right: 4px; }
+
+/* ---------------- messages ---------------- */
+.msg-body > *:first-child { margin-top: 0; }
+.msg-body > *:last-child { margin-bottom: 0; }
+
+.msg-body p { margin: 0 0 10px; }
+.msg-body h1, .msg-body h2, .msg-body h3, .msg-body h4, .msg-body h5, .msg-body h6 {
+  margin: 18px 0 8px; line-height: 1.3; font-weight: 650;
+}
+.msg-body h1 { font-size: calc(var(--fs-h1) * var(--text-scale)); border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+.msg-body h2 { font-size: calc(var(--fs-h2) * var(--text-scale)); }
+.msg-body h3 { font-size: calc(var(--fs-h3) * var(--text-scale)); }
+.msg-body ul, .msg-body ol { margin: 0 0 10px; padding-left: 22px; }
+.msg-body li { margin: 3px 0; }
+.msg-body li input[type=checkbox] { margin-right: 6px; vertical-align: middle; }
+.msg-body blockquote {
+  margin: 0 0 10px; padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--border); color: var(--text-secondary);
+}
+.msg-body hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+.msg-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.msg-body strong { font-weight: 700; }
+.msg-body del { opacity: .65; }
+.msg-body img { max-width: 100%; height: auto; border-radius: var(--radius); }
+
+/* inline code needs breathing room against prose — the desk pads it too */
+.msg-body code {
+  font-family: var(--font-mono);
+  font-size: .92em;
+  padding: 1px 5px;
+  margin: 0 1px;
+  background: var(--chip-bg);
+  border-radius: 4px;
+  color: var(--teal);
+  word-break: break-word;
+}
+
+/* ---------------- code blocks ---------------- */
+.code-block {
+  margin: 0 0 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.code-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  color: var(--text-muted);
+}
+.code-lang { letter-spacing: .08em; text-transform: uppercase; }
+.code-copy { color: var(--text-muted); padding: 2px 6px; border-radius: 4px; font-size: inherit; }
+.code-copy:hover { color: var(--accent); background: var(--surface-hover); }
+.code-block pre { margin: 0; padding: 10px 12px; overflow-x: auto; }
+.code-block code {
+  display: block;
+  padding: 0; margin: 0; background: none; border-radius: 0; color: var(--text);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  line-height: 1.5;
+  white-space: pre;
+  word-break: normal;
+}
+
+.syn-keyword  { color: var(--syn-keyword); }
+.syn-type     { color: var(--syn-type); }
+.syn-string   { color: var(--syn-string); }
+.syn-number   { color: var(--syn-number); }
+.syn-comment  { color: var(--syn-comment); font-style: italic; }
+.syn-function { color: var(--syn-function); }
+.syn-default  { color: var(--syn-default); }
+
+/* ---------------- inline reasoning (<think> blocks) ----------------
+   A reasoning model that writes its thinking into the answer gets ONE quiet, collapsed
+   block — not pages of deliberation stacked on top of the reply (see splitThinking in
+   app.js). Native <details>, and the same hand-drawn triangle as .trio-help below:
+   list-style:none drops the built-in marker in every engine, and a glyph would depend on
+   a font the reader may not have. Every colour is a semantic alias, so both palettes
+   follow along with no theme-specific rule. */
+.msg-body .think {
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+}
+.msg-body .think > summary {
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 10px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.msg-body .think > summary::-webkit-details-marker { display: none; }
+.msg-body .think > summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 0; height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+}
+.msg-body .think[open] > summary::before { transform: rotate(90deg); }
+.msg-body .think > summary:hover { color: var(--text-secondary); }
+.msg-body .think > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg-body .think-body {
+  padding: 0 12px 8px 12px;
+  color: var(--text-muted);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.msg-body .think-body p { margin: 0 0 8px; }
+.msg-body .think-body > *:last-child { margin-bottom: 0; }
+
+/* ---------------- markdown tables ----------------
+   The desk gives tables their own horizontal pan rather than squashing the
+   prose column (main.zig:3048); same choice here. */
+.msg-body .table-wrap { margin: 0 0 12px; border: 1px solid var(--border); }
+.msg-body table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: calc(var(--fs-small) * var(--text-scale)); }
+.msg-body th, .msg-body td { padding: 6px 10px; border-top: 1px solid var(--border); text-align: left; }
+.msg-body th { background: var(--table-head-bg); font-weight: 650; border-top: 0; }
+.msg-body tr:nth-child(even) td { background: var(--table-zebra); }
+
+/* ---------------- live turn ---------------- */
+.turn-status {
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+/* "what the host machine is doing" — the engine's own status line, or the tool
+   currently executing with its elapsed time. A web user staring at silence
+   cannot tell working from wedged; the desk shows this constantly. */
+.host-activity {
+  display: flex; align-items: center; gap: 7px;
+  min-height: 1.4em;
+  margin-top: 7px;
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  color: var(--text-secondary);
+}
+.host-activity:empty { display: none; }
+.host-activity b { font-family: var(--font-mono); font-weight: 600; color: var(--text); }
+.host-activity .ellip { max-width: 42ch; }
+
+/* A ring that spins — no glyph, so it cannot be mistaken for content and it
+   costs nothing to animate (transform only, no layout). */
+.spin {
+  width: 11px; height: 11px; flex: 0 0 auto;
+  border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: veil-spin .8s linear infinite;
+}
+@keyframes veil-spin { to { transform: rotate(360deg); } }
+
+@keyframes veil-pulse { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+
+/* The typewriter's cursor: a block that blinks in steps, not a fade — a fading
+   caret reads as a rendering artifact rather than a cursor. */
+.caret {
+  display: inline-block;
+  width: .5em; height: 1em;
+  margin-left: 1px;
+  background: var(--accent);
+  vertical-align: text-bottom;
+  animation: veil-caret 1s steps(1) infinite;
+}
+@keyframes veil-caret { 0%,49% { opacity: 1; } 50%,100% { opacity: 0; } }
+
+/* Below the answer now, so the spacing flips from bottom to top. */
+.tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tools:empty { display: none; }
+.tool-chip {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px;
+  background: var(--chip-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+}
+.tool-chip b { font-family: var(--font-mono); font-weight: 600; }
+.tool-chip span { color: var(--text-muted); max-width: 40ch; }
+/* State is a colour AND a mark: colour alone fails for anyone who cannot
+   distinguish the two, and these are the difference between "it worked" and
+   "it failed". */
+.tool-chip .tool-mark { font-style: normal; font-size: .9em; flex: 0 0 auto; }
+.tool-chip .tool-mark.spin { width: 9px; height: 9px; border-width: 1.5px; }
+.tool-chip { transition: border-color .25s ease, color .25s ease; }
+.tool-chip.run  { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.tool-chip.done { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); }
+.tool-chip.done .tool-mark { color: var(--success); }
+.tool-chip.err  { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); color: var(--danger); }
+.tool-chip.err .tool-mark { color: var(--danger); }
+
+/* the desk shimmers while a turn is thinking with nothing to show yet */
+.shimmer-line {
+  display: block; height: 1em; width: min(280px, 60%);
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--surface-hover) 20%, var(--surface-selected) 40%, var(--surface-hover) 60%);
+  background-size: 240% 100%;
+  animation: veil-shimmer .83s linear infinite;
+}
+@keyframes veil-shimmer { from { background-position: 140% 0; } to { background-position: -140% 0; } }
+
+/* ============================================================ cloudflare
+   The login button wears the brand: the PLATE is Cloudflare orange with a white cloud and label —
+   the vendor's own pairing, and the same button the desk draws (cfBrandButton, desk/src/main.zig),
+   so one identity reads across both clients. This was briefly the near-black "Deploy to Cloudflare"
+   slab instead, brand-fixed in both themes; against a light form that is a hole, not a button.
+   The palette moves exactly one thing — the dark scheme takes the deeper orange, because
+   full-strength brand orange glares against a dark surface. Everything else here uses the vars. */
+.cf-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: var(--field-h);
+  padding: 0 18px;
+  border-radius: var(--radius-btn);
+  background: #f6821f;
+  border: 1px solid #c9660f;
+  color: #fff;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background .13s ease, border-color .13s ease;
+}
+:root[data-theme="dark"] .cf-btn { background: #db7314; }
+.cf-btn:hover { background: #ff9436; }
+:root[data-theme="dark"] .cf-btn:hover { background: #f0821f; }
+.cf-btn:active { transform: translateY(1px); }
+.cf-btn:disabled { opacity: .5; cursor: default; }
+.cf-btn:disabled:hover { background: #f6821f; }
+:root[data-theme="dark"] .cf-btn:disabled:hover { background: #db7314; }
+/* the glyph rides `color`, so it is white on the orange plate without a second declaration */
+.cf-btn svg { width: 19px; height: 19px; flex: 0 0 auto; }
+
+/* The cloud glyph's BASE size. Without it an unsized inline SVG stretches to its container —
+   the Settings identity row rendered a half-page cloud. Contexts with their own svg rule
+   (.cf-btn, .cf-card) still win on specificity. */
+.cf-cloud { width: 1.1em; height: 1.1em; flex: 0 0 auto; vertical-align: -0.15em; }
+.set-row b .cf-cloud { color: #f6821f; }   /* the identity row's cloud wears the brand */
+
+/* the sidebar profile card: pinned under the conversation list — the login when signed out,
+   the orange cloud + profile name once connected (click → Settings) */
+.cf-card {
+  flex: 0 0 auto;
+  margin-top: auto;               /* stays on the pane's bottom edge even when the list is short */
+  display: flex; align-items: center; gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0; border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  text-align: left;
+  transition: color .13s ease, background .13s ease;
+}
+.cf-card svg { width: 15px; height: 15px; flex: 0 0 auto; color: #f6821f; }
+/* the tunnel's URL box: the address in the brand orange, monospace, in its own field with Copy / Open */
+.cf-tunnel-box { display: flex; gap: 6px; align-items: center; margin-top: 6px; max-width: 560px; }
+.cf-tunnel-box input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; padding: 5px 8px; border: 1px solid var(--border, rgba(128,128,128,.35)); border-radius: 6px; background: transparent; color: #f6821f; }
+.cf-switch { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cf-tunnel-choice { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.cf-tunnel-choice input[type=text] { flex: 1; min-width: 220px; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border, rgba(128,128,128,.35)); border-radius: 6px; background: transparent; color: inherit; }
+.cf-card:hover { background: var(--surface-hover); color: var(--text); }
+.cf-card.on { color: var(--text-secondary); }
+.cf-card.pending { color: var(--warn); }
+.cf-card .ellip { min-width: 0; }
+/* two-line card once connected: the name, and the R2 backup state beneath it */
+.cf-card-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.cf-card-sub { font-size: .86em; color: var(--text-muted); }
+
+/* a login in flight breathes: the cloud pulses until the grant lands (or the user retries) */
+@keyframes cf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.cf-card.pending svg, .cf-btn:disabled svg { animation: cf-pulse 1.2s ease-in-out infinite; }
+
+/* the topbar mark: an orange cloud beside the status text while connected */
+.status-cf { display: inline-flex; align-items: center; margin-left: 2px; }
+.status-cf svg { width: 13px; height: 13px; color: #f6821f; }
+
+/* CLOUDFLARE TOOL EVENTS. A cf_ chip wears the cloud and an orange rule, so a transcript reads
+   "this step touched your account" at a glance; a deploy that returned a URL grows a solid orange
+   "live" link beside it — the moment a Worker went on the internet deserves a real control. */
+.tool-chip.cf { border-color: color-mix(in srgb, #f6821f 50%, var(--border)); }
+.tool-chip.cf .cf-cloud { width: 12px; height: 12px; align-self: center; color: #f6821f; }
+.tool-chip.cf.done { border-color: color-mix(in srgb, #f6821f 60%, var(--border)); }
+.tool-live {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: #f6821f; color: #fff;
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  font-weight: 650; text-decoration: none; white-space: nowrap;
+}
+.tool-live .cf-cloud { width: 12px; height: 12px; color: #fff; }
+.tool-live:hover { filter: brightness(1.07); }
+.host-activity .cf-cloud { width: 12px; height: 12px; color: #f6821f; vertical-align: -2px; margin-right: 2px; }
+
+/* settings row: the auto checkbox + sync button stack right of the R2 status */
+.cf-r2-controls { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.cf-r2-controls label { display: inline-flex; align-items: center; gap: 5px; margin: 0;
+  text-transform: none; letter-spacing: 0; font-size: calc(var(--fs-small) * var(--text-scale)); }
+.cf-r2-controls input[type=checkbox] { width: auto; min-height: 0; }
+
+/* dashboard panel: three small stats while connected, one pitch row while not */
+.cf-dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--gap); padding: 14px; }
+.cf-dash-row { display: flex; align-items: center; justify-content: space-between;
+  gap: var(--gap); padding: 14px; flex-wrap: wrap; }
+.cf-dash-row .muted { flex: 1 1 260px; }
+
+.composer-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px 0; }
+.chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  max-width: 220px;
+  padding: 4px 6px 4px 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+}
+.chip img { width: 30px; height: 30px; object-fit: cover; border-radius: 4px; flex: 0 0 auto; }
+.chip-x { color: var(--text-muted); font-size: 16px; line-height: 1; padding: 0 4px; }
+.chip-x:hover { color: var(--danger); }
+
+/* ============================================================ cards: tasks + swarms */
+.task-card { padding: 14px; margin-bottom: var(--gap); }
+.task-head { display: flex; align-items: flex-start; gap: var(--gap); margin-bottom: 8px; }
+.task-name { font-weight: 650; font-size: calc(var(--fs-ui) * var(--text-scale)); }
+.task-sched { font-size: calc(var(--fs-small) * var(--text-scale)); margin-top: 2px; }
+.task-prompt {
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.task-stats { display: flex; flex-wrap: wrap; gap: 12px; font-size: calc(var(--fs-micro) * var(--text-scale)); margin-bottom: 10px; }
+.task-stats .bad { color: var(--danger); }
+.task-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* The task's run transcripts, folded away under its actions. The scheduled runs
+   are kept out of the conversation rail on purpose, so this is the only door to
+   them — it has to read as a LIST of readable things, not as more metadata. Rows
+   borrow the rail's shape (hover fill, hairline separators) because that is what
+   they are: conversation rows. Capped and scrolled so a task with three hundred
+   runs cannot push the next card off the screen. */
+.task-runs {
+  margin-top: 10px; border-top: 1px solid var(--border);
+  max-height: 260px; overflow-y: auto;
+}
+.run-row {
+  display: flex; align-items: baseline; gap: 10px;
+  width: 100%; text-align: left; padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text); font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.run-row:last-child { border-bottom: 0; }
+.run-row:hover { background: var(--surface-hover); }
+.run-when {
+  min-width: 74px; color: var(--text-muted);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+.run-msgs { white-space: nowrap; font-size: calc(var(--fs-micro) * var(--text-scale)); }
+
+.pill {
+  padding: 2px 9px; border-radius: var(--radius-pill);
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: calc(var(--fs-micro) * var(--text-scale)); color: var(--text-muted);
+  white-space: nowrap;
+}
+.pill.on { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
+
+.task-form { padding: 14px; margin-bottom: var(--gap); }
+.field-row { display: flex; gap: var(--gap); flex-wrap: wrap; }
+.field-row .field { flex: 1; min-width: 160px; }
+.field { margin-bottom: 12px; }
+
+.sw-events {
+  margin-top: 10px; padding: 10px;
+  max-height: 260px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  font-family: var(--font-mono); font-size: calc(var(--fs-micro) * var(--text-scale));
+}
+.sw-line { padding: 1px 0; word-break: break-word; }
+
+/* ============================================================ settings */
+.set-panel { padding: 14px; }
+.set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--gap);
+  padding: 10px 0; border-bottom: 1px solid var(--border);
+}
+.set-row:last-child { border-bottom: 0; }
+.set-row .muted { font-size: calc(var(--fs-small) * var(--text-scale)); margin-top: 2px; }
+.w-auto { width: auto; min-height: 0; }
+
+/* The key row: status dot pinned top-left, then the control. The dot aligns to
+   the FIRST LINE rather than centring on the row, so when the field wraps to its
+   own line on a narrow screen the indicator stays put instead of drifting to the
+   vertical middle of a two-line block. */
+.role-key {
+  display: flex; align-items: flex-start; gap: 8px;
+  flex-wrap: wrap;
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+.role-key:empty { display: none; }
+.role-key b { font-family: var(--font-mono); font-weight: 600; }
+
+.key-what {
+  font-family: var(--font-mono);
+  line-height: calc(var(--field-h) * 0.82);   /* sit on the field's optical centre */
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ok-dot, .bad-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  flex: 0 0 auto;
+  margin-top: calc(var(--field-h) / 2 - 3.5px);   /* first-line alignment, not row-centre */
+}
+.ok-dot  { background: var(--success); }
+.bad-dot { background: var(--warn); }
+.role-key .linkbtn { line-height: calc(var(--field-h) * 0.82); }
+
+.model-note {
+  margin-top: 6px;
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  line-height: 1.45;
+}
+.model-note:empty { display: none; }
+
+.role-panel { padding: 12px 0; border-top: 1px solid var(--border); }
+/* The admin default-model panel always renders all three role panels; the "One model
+   for everything" checkbox hides the thinking/prompting pair by toggling this class,
+   so switching modes never destroys typed-in values or round-trips the server. */
+#cfgRoles.one-model .trio-only { display: none; }
+.role-title { font-weight: 650; font-size: calc(var(--fs-ui) * var(--text-scale)); margin-bottom: 8px; }
+.role-title .muted { font-weight: 400; }
+
+/* ---------------- the trio explainer ----------------
+   A native <details>. The summary is focusable and Enter/Space toggles it, so there
+   is no JS here and nothing that can trap focus; :focus-visible is styled explicitly
+   because the default outline is easy to lose against a tonal row.
+
+   The disclosure triangle is drawn with borders rather than typed as a character:
+   list-style:none on a flex summary drops the built-in marker in every engine, and a
+   glyph would depend on a font the user may not have. Every colour is a semantic
+   alias, so light and dark both follow the palette with no theme-specific rule.
+   Layout is single-column and flows, so it survives a phone and a 1.25 text scale. */
+.trio-help { border-top: 1px solid var(--border); padding: 2px 0 6px; }
+.trio-help > summary {
+  display: flex; align-items: center; gap: 7px;
+  padding: 9px 2px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  font-weight: 600;
+}
+.trio-help > summary::-webkit-details-marker { display: none; }
+.trio-help > summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 0; height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+}
+.trio-help[open] > summary::before { transform: rotate(90deg); }
+.trio-help > summary:hover { color: var(--text); }
+.trio-help > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.trio-help-body {
+  padding: 2px 2px 6px;
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.trio-help-body p { margin: 9px 0; }
+.trio-help-body b { color: var(--text); font-weight: 650; }
+.trio-help-body h4 {
+  margin: 16px 0 4px;
+  font-size: calc(var(--fs-ui) * var(--text-scale));
+  font-weight: 650;
+  color: var(--text);
+}
+
+/* The fallback rule. Tonal, not loud — it is the reassurance that you do not have to
+   configure three models, and a warning colour would say the opposite. */
+.trio-note {
+  padding: 9px 11px;
+  background: var(--tonal);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  color: var(--text);
+}
+
+.trio-what { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 9px; }
+.trio-what li { padding-left: 11px; border-left: 2px solid var(--border); }
+
+.key-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.key-row:last-child { border-bottom: 0; }
+
+/* Button and its caveat: side by side when there is room, stacked when there is
+   not. A plain flex row let the text run underneath the button at narrow widths. */
+.key-add { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.key-add .muted { flex: 1 1 260px; font-size: calc(var(--fs-micro) * var(--text-scale)); line-height: 1.4; }
+
+/* A button that reads as a link: used for the inline add/remove on a role's key
+   line, where a full button would shout louder than the status it sits beside. */
+.linkbtn {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-size: inherit;
+  padding: 0 2px;
+  min-height: 0;
+}
+.linkbtn:hover { color: var(--text); }
+
+/* The key field sits on the role's status row: input first, Save beside it. It
+   takes the remaining width and drops to its own full-width line when the row
+   can no longer hold both — hence flex-wrap on .role-key and a flex-basis here
+   rather than a fixed width. */
+.inline-key { display: flex; gap: 8px; flex: 1 1 240px; min-width: 0; }
+.inline-key input { flex: 1 1 auto; min-width: 0; }
+.inline-key .btn { flex: 0 0 auto; }
+
+.auth-note {
+  margin-top: 12px; text-align: center;
+  font-size: calc(var(--fs-small) * var(--text-scale)); color: var(--text-muted);
+}
+
+@media (max-width: 720px) {
+  .set-row { flex-direction: column; align-items: stretch; }
+  .set-row > .btn, .set-row > select, .set-row > input { align-self: flex-start; }
+}
+
+/* ---------------- chat on a phone ---------------- */
+@media (max-width: 720px) {
+  .chat-list { flex: 1 0 100%; border-right: 0; }
+  .chat-main { display: none; }
+  .chat.on-thread .chat-list { display: none; }
+  .chat.on-thread .chat-main { display: flex; flex: 1 0 100%; }
+  .chat-back { display: grid; }
+  .tool-chip span { max-width: 22ch; }
+}
+
+/* ============================================================ files pane
+   Slides in under the transcript rather than replacing it: the reader keeps the
+   conversation in view while looking at what it produced. */
+.files-pane {
+  flex: 0 0 auto;
+  max-height: 42vh;
+  display: flex; flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+.files-head {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.files-head b { flex: 0 1 auto; min-width: 0; }
+.files-head .muted { flex: 1 1 auto; }
+.files-list { overflow-y: auto; }
+.file-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; text-align: left;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.file-row:hover { background: var(--surface-hover); }
+/* The name takes the slack so size and download stay pinned to the right. */
+.file-open { flex: 1 1 auto; min-width: 0; text-align: left; color: var(--text); }
+.file-open:hover { color: var(--accent); }
+.file-row .muted, .file-row .linkbtn { flex: 0 0 auto; }
+.files-view { overflow: auto; padding: 12px 14px; }
+
+/* ============================================================ collapsible rail
+   The conversation list is the widest thing competing with the transcript, and
+   on a laptop it is often just in the way. Collapsing is remembered. */
+.rail-toggle, .rail-restore { display: none; }
+@media (min-width: 721px) {
+  .rail-toggle { display: grid; flex: 0 0 auto; }
+  .chat.rail-collapsed .chat-list { flex-basis: 0; width: 0; overflow: hidden; border-right: 0; }
+  .chat.rail-collapsed .chat-list > * { display: none; }
+  /* The reopen control lives in the TOPLINE, outside the rail. The collapse
+     button used to be the only one and it sits inside .chat-list-head, which
+     collapsing hides — so there was no way back. */
+  .rail-restore { display: grid; }
+  .chat-list { transition: flex-basis .18s ease; }
+}
+
+.row-actions { display: flex; gap: 6px; white-space: nowrap; }
+
+/* ============================================================ rail grip
+   The draggable divider between the conversation list and the thread. Six
+   pixels wide but with a wider hit area via padding, because a 6px target is a
+   fight on a trackpad. Hidden on phones, where the two panes never coexist. */
+.rail-grip {
+  flex: 0 0 6px;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;          /* or the browser pans the page mid-drag */
+}
+.rail-grip::before {
+  content: "";
+  position: absolute; inset: 0 2px;
+  background: var(--border);
+  transition: background .15s ease;
+}
+.rail-grip:hover::before,
+.rail-grip:focus-visible::before,
+.rail-grip.dragging::before { background: var(--accent); }
+/* Widen the GRAB area well past the visible line without moving the layout. */
+.rail-grip::after {
+  content: "";
+  position: absolute; top: 0; bottom: 0; left: -4px; right: -4px;
+}
+.rail-grip.dragging { user-select: none; }
+body:has(.rail-grip.dragging) { cursor: col-resize; user-select: none; }
+
+@media (max-width: 720px) { .rail-grip { display: none; } }
+/* Hidden when collapsed — EXCEPT mid-drag. Collapsing now happens by dragging
+   past the floor, and a display:none element loses pointer capture, which would
+   end the gesture the instant it snapped shut and strand the pointer. */
+.chat.rail-collapsed .rail-grip { display: none; }
+.chat.rail-collapsed .rail-grip.dragging { display: block; }
+
+/* ============================================================ activity feed
+   One list answering "is anything happening right now?", assembled from the
+   swarm / task / conversation endpoints that already exist. Every row is a
+   button that takes you to the thing it names — a feed you cannot act from is
+   just decoration. */
+.act-row {
+  display: flex; align-items: baseline; gap: 12px;
+  width: 100%; text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+}
+.act-row:last-child { border-bottom: 0; }
+.act-row:hover { background: var(--surface-hover); }
+.act-kind {
+  flex: 0 0 62px;
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+  letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.act-who { font-weight: 600; min-width: 0; }
+.act-detail { flex: 0 1 auto; min-width: 0; }
+/* A live row earns the accent — it is the only thing on this page that is
+   changing while you look at it. */
+.act-row.live .act-kind { color: var(--success); }
+.act-row.live .act-who::after {
+  content: ""; display: inline-block;
+  width: 6px; height: 6px; margin-left: 7px; border-radius: 50%;
+  background: var(--success);
+  animation: veil-pulse 1.6s ease-in-out infinite;
+}
+@media (max-width: 720px) {
+  .act-row { flex-wrap: wrap; }
+  .act-detail { flex-basis: 100%; }
+}
+
+/* ============================================================ tool detail
+   A chip is a button now, so it needs the affordances of one. */
+.tool-chip { cursor: pointer; text-align: left; font: inherit; }
+.tool-chip:hover { background: var(--surface-hover); }
+.tool-chip.open { border-color: var(--accent); background: var(--tonal); }
+
+.tool-detail {
+  flex: 1 0 100%;              /* full width inside the wrapping .tools flex row */
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.tool-detail-head {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: calc(var(--fs-micro) * var(--text-scale));
+}
+.tool-detail-head .muted { flex: 1 1 auto; }
+.tool-detail-body {
+  margin: 0; padding: 9px 11px;
+  max-height: 40vh; overflow: auto;
+  font-family: var(--font-mono);
+  font-size: calc(var(--fs-small) * var(--text-scale));
+  line-height: 1.45;
+  white-space: pre-wrap;       /* tool output is prose as often as it is code */
+  word-break: break-word;
+}
