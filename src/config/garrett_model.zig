@@ -124,9 +124,10 @@ pub fn relay(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     const answer = splitAnswer(raw) orelse return refuse(res, 502, "Agent Garrett could not be reached.");
     if (answer.status == 0 or answer.body.len == 0) return refuse(res, 502, "Agent Garrett could not be reached.");
     res.status = answer.status;
-    // 402 (no active plan) and 429 (allowance and credits spent) end only when the account changes: mark them
-    // so the caller stops at once and shows the service's sentence, where any other failure is retried.
-    if (answer.status == 402 or answer.status == 429) {
+    // 402 (no active plan) and an allowance 429 (allowance and credits spent) end only when the account changes:
+    // mark them so the caller stops at once and shows the service's sentence. Any other failure is retried,
+    // and that includes a 429 that says the model is busy or the minute's request limit was reached.
+    if (accountRefusal(answer.status, answer.body)) {
         res.body = try std.fmt.allocPrint(res.arena, "{{\"error\":{{\"message\":\"{s}\",\"type\":\"" ++ llm.ACCOUNT_STOP ++ "\",\"code\":\"{d}\"}}}}", .{ serviceMessage(answer.body), answer.status });
         return;
     }
@@ -244,9 +245,28 @@ fn followStream(c: *Streamed, stream: std.Io.net.Stream) void {
     }
 }
 
+/// Whether the service's answer is one only the account can end. A 429 is one when it names an allowance (the
+/// service's own rule for its `model_allowance` code); a busy model or a per-minute limit clears by waiting.
+fn accountRefusal(status: u16, body: []const u8) bool {
+    if (status == 402) return true;
+    if (status != 429) return false;
+    return std.ascii.indexOfIgnoreCase(body, "allowance") != null;
+}
+
+test "an allowance refusal stops the turn; a busy model or a minute limit is left to the retry ladder" {
+    try std.testing.expect(accountRefusal(402, "{\"error\":\"The desktop app requires a paid subscription.\"}"));
+    try std.testing.expect(accountRefusal(429, "{\"error\":{\"message\":\"The hosted model request allowance is reached for today.\",\"type\":\"garrett_model_error\",\"code\":\"model_allowance\"}}"));
+    try std.testing.expect(accountRefusal(429, "{\"error\":\"Your monthly MCP request allowance is used.\"}"));
+    try std.testing.expect(!accountRefusal(429, "{\"error\":{\"message\":\"The chat model stayed at capacity for this whole reply window.\",\"type\":\"garrett_model_error\",\"code\":\"model_busy\"}}"));
+    try std.testing.expect(!accountRefusal(429, "{\"error\":\"MCP request limit reached. Retry after the current minute resets.\"}"));
+    try std.testing.expect(!accountRefusal(500, "{\"error\":\"allowance\"}"));
+}
+
 /// The `message` of the service's error body, when it is a plain string that needs no unescaping.
 fn serviceMessage(body: []const u8) []const u8 {
-    const key = "\"message\":\"";
+    // Two shapes: the relay's {"error":{"message":"..."}} and the service's plain {"error":"..."}.
+    const nested = "\"message\":\"";
+    const key: []const u8 = if (std.mem.indexOf(u8, body, nested) != null) nested else "\"error\":\"";
     const at = std.mem.indexOf(u8, body, key) orelse return "";
     const val = body[at + key.len ..];
     const end = std.mem.indexOfScalar(u8, val, '"') orelse return "";
@@ -256,6 +276,7 @@ fn serviceMessage(body: []const u8) []const u8 {
 
 test "the service's refusal sentence is read from its error body" {
     try std.testing.expectEqualStrings("Choose a plan.", serviceMessage("{\"error\":{\"message\":\"Choose a plan.\",\"type\":\"garrett_model_error\"}}"));
+    try std.testing.expectEqualStrings("Choose a plan.", serviceMessage("{\"error\":\"Choose a plan.\"}"));
     try std.testing.expectEqualStrings("", serviceMessage("<html>"));
 }
 

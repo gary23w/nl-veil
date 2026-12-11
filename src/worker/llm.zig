@@ -402,6 +402,23 @@ pub fn accountStopMessage(failure: []const u8) ?[]const u8 {
     return val[0..end];
 }
 
+/// The relay's account refusal, when `body` is exactly that: its error object first, carrying the mark.
+fn accountStop(body: []const u8) ?[]const u8 {
+    const t = std.mem.trim(u8, body, " \r\n\t");
+    if (t.len > 700 or !std.mem.startsWith(u8, t, "{\"error\":{\"message\":\"")) return null;
+    if (std.mem.indexOf(u8, t, "\"type\":\"" ++ ACCOUNT_STOP ++ "\"") == null) return null;
+    return t;
+}
+
+test "the relay's refusal body is kept whole, and a reply that only mentions the mark is not one" {
+    const body = "{\"error\":{\"message\":\"Your monthly AI allowance is used.\",\"type\":\"garrett_account_stop\",\"code\":\"429\"}}\n";
+    const kept = accountStop(body).?;
+    try std.testing.expectEqualStrings("Your monthly AI allowance is used.", accountStopMessage(kept).?);
+    try std.testing.expect(retryPlan("http://127.0.0.1:1/api/v1/garrett/model/v1", "cyber-general-1", 0, kept) == null);
+    try std.testing.expect(accountStop("{\"choices\":[{\"message\":{\"content\":\"garrett_account_stop\"}}]}") == null);
+    try std.testing.expect(accountStop("{\"error\":{\"message\":\"Too many requests\",\"type\":\"rate\"}}") == null);
+}
+
 test "an account refusal is read, and never retried" {
     const refusal = "HTTP 429: {\"error\":{\"message\":\"Today's allowance is used.\",\"type\":\"garrett_account_stop\",\"code\":\"429\"}}";
     try std.testing.expectEqualStrings("Today's allowance is used.", accountStopMessage(refusal).?);
@@ -4498,6 +4515,9 @@ fn completeBodyH(gpa: std.mem.Allocator, io: std.Io, run_dir: []const u8, tag: [
         // `choices`, and until now reported as "no choices in LLM response".
         errors: ?[]const struct { code: i64 = 0, message: []const u8 = "" } = null,
     };
+    // An account refusal from Agent Garrett's relay keeps its mark and its sentence whole: the ladder stops at
+    // once and the chat says where to buy credits (accountStopMessage), where a provider error is retried.
+    if (accountStop(r.content)) |refusal| return stepErr(gpa, refusal);
     const parsed = std.json.parseFromSlice(Resp, gpa, lastTopLevelJson(r.content), .{ .ignore_unknown_fields = true }) catch {
         const why = std.fmt.allocPrint(gpa, "bad LLM response: {s}", .{r.content[0..@min(r.content.len, 300)]}) catch return stepErr(gpa, "unparseable response");
         defer gpa.free(why);

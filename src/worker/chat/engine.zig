@@ -4315,6 +4315,19 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
                 // poller disarms + clears busy instead of hanging forever.
                 planStepInterrupted(app, conv_dir, plan, task_idx);
                 salvageSteers(app, conv_dir, &steer_cursor); // an errored turn must not eat a pending steer
+                // Keep what the model had already said this turn: it was streamed to the user, and a failure
+                // (a spent allowance, a provider fault) must not take it back. Same commit as a stopped turn.
+                {
+                    const partial = cctx.stripSentinelTags(gpa, inner.content);
+                    defer if (partial) |p| gpa.free(p);
+                    const shown = partial orelse inner.content;
+                    if (shown.len > 0) {
+                        appendMsg(app, conv_dir, "assistant", shown, "veil", nowSecs(app.io));
+                        emitAssistant(app, conv_dir, shown);
+                        fam_turn.note(gpa, shown);
+                    }
+                    gpa.free(inner.content);
+                }
                 // SCHEDULED runs learn from failure mechanically: record the failed run into the TASK's memory
                 // (a plain engine fact, not model output — the confab rule stays intact) so the next run's
                 // recall sees "the previous run failed" and can route around whatever broke. The outcome ALSO
@@ -14480,7 +14493,9 @@ fn runInnerAgentic(
                 const text = if (llm.retryExhausted(base_url, model)) std.fmt.bufPrint(&xb, "gave up after {d} retries — {s}", .{ llm.RETRY_MAX, head }) catch head else head;
                 emitKV(app, conv_dir, "error", "err", text);
             }
-            return .{ .outcome = .hard_error, .content = empty };
+            // The failed call's own text is the error above; what the model said before its last tool call was
+            // already shown, and goes back with the failure so the turn keeps it (as a stopped turn does).
+            return .{ .outcome = .hard_error, .content = gpa.dupe(u8, last_content) catch empty };
         }
         // reasoning normally streams via the .reasoning deltas above. But if completeStream FELL BACK to a
         // non-streaming complete() (no deltas fired — e.g. a hosted tool-call step, or a backend that ignored

@@ -3939,7 +3939,7 @@ fn drawAccountRows(store: *Store, x: f32, y0: f32, colw: f32) f32 {
     if (a.email.len > 0) y = helpPara(t.z("{s}{s}{s}", .{ a.email.str(), if (a.workspace.len > 0) "  -  workspace: " else "", a.workspace.str() }), x, y, colw);
     y = helpPara(if (!a.active) t.z("No active plan.", .{}) else if (a.cancel) t.z("Plan: {s} (ends at the close of this period)", .{a.plan_name.str()}) else t.z("Plan: {s}", .{a.plan_name.str()}), x, y, colw);
     if (a.day_on) y = helpPara(if (a.day_limit < 0) t.z("Hosted model requests today: {d} (no daily limit)", .{a.day_used}) else t.z("Hosted model requests today: {d} of {d} used, {d} left", .{ a.day_used, a.day_limit, @max(a.day_remaining, 0) }), x, y, colw);
-    if (a.month_on) y = helpPara(t.z("Credits this month: {d} of {d} used, {d} left", .{ a.month_used, a.month_limit, @max(a.month_remaining, 0) }), x, y, colw);
+    if (a.month_on) y = helpPara(t.z("AI credits this month: {d} of {d} used, {d} left", .{ a.month_used, a.month_limit, @max(a.month_remaining, 0) }), x, y, colw);
     if (a.wallet >= 0) y = helpPara(t.z("Purchased credits: {d}", .{a.wallet}), x, y, colw);
     // USAGE: the same counter the chat shows, with a bar of what is left.
     if (a.usage()) |u| {

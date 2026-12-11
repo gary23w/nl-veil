@@ -123,6 +123,14 @@ pub fn flatten(v: std.json.Value) Account {
         a.month_used = int(month, "used", 0);
         a.month_remaining = int(month, "remaining", 0);
         a.month_reset = int(month, "reset_at", 0);
+        // The app spends AI credits only. Where the service breaks the month down, count that part alone:
+        // its total also holds hosted-compute credits, which would read as credits left after AI ran out.
+        const ai = obj(obj(month, "buckets"), "ai");
+        if (obj(ai, "limit") == .integer) {
+            a.month_limit = int(ai, "limit", 0);
+            a.month_used = int(ai, "used", 0);
+            a.month_remaining = int(ai, "remaining", 0);
+        }
     }
     const credits = obj(allowance, "credits");
     a.wallet = int(credits, "balance", -1);
@@ -455,6 +463,16 @@ test "only a membership starts a swarm or a tater-tot, and the last answer stand
 }
 
 const tt = std.testing;
+
+test "the month's count is the AI part alone where the service breaks it down" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const body = "{\"billing\":{\"plan\":\"agent\",\"active\":true},\"model_allowance\":{\"available\":true,\"resources\":{\"enabled\":true,\"limit\":1060,\"used\":1000,\"remaining\":60,\"buckets\":{\"ai\":{\"limit\":1000,\"used\":1000,\"remaining\":0},\"runtime\":{\"limit\":60,\"used\":0,\"remaining\":60}}}}}";
+    const acct = flatten(try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), body, .{}));
+    try std.testing.expect(acct.month_on);
+    try std.testing.expectEqual(@as(i64, 1000), acct.month_limit);
+    try std.testing.expectEqual(@as(i64, 0), acct.month_remaining);
+}
 
 const SAMPLE =
     \\{"email":"owner@example.com",
