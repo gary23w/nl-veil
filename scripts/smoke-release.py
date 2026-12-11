@@ -128,7 +128,7 @@ def smoke_bundle(archive, work, version, legacy):
     install = work / "install with spaces"
     install.mkdir()
     extract(archive, install)
-    apps = list(install.glob("*/agent-garrett.exe" if WINDOWS else "*/agent-garrett"))
+    apps = list(install.glob("*/garrett.exe" if WINDOWS else "*/garrett"))
     if len(apps) != 1:
         raise RuntimeError("Bundle must contain exactly one app")
     app = apps[0]

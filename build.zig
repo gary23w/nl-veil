@@ -65,7 +65,7 @@ pub fn build(b: *std.Build) void {
     modelcfg.addAnonymousImport("models.yaml", .{ .root_source_file = b.path("models.yaml") });
 
     const exe = b.addExecutable(.{
-        .name = "agent-garrett",
+        .name = "garrett",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = target,

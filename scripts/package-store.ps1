@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if (-not $IdentityPath) { $IdentityPath = Join-Path $RepoRoot 'packaging\windows\store-identity.json' }
-if (-not $AppPath) { $AppPath = Join-Path $RepoRoot 'dist\windows-store\build\bin\agent-garrett.exe' }
+if (-not $AppPath) { $AppPath = Join-Path $RepoRoot 'dist\windows-store\build\bin\garrett.exe' }
 if (-not $NeuronPath) { $NeuronPath = Join-Path $RepoRoot 'bin\neuron.exe' }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $RepoRoot 'dist\windows-store\packages' }
 
@@ -128,7 +128,7 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 foreach ($subdir in @('bin', 'Assets', 'licenses')) {
     New-Item -ItemType Directory -Path (Join-Path $stage $subdir) | Out-Null
 }
-Copy-Item -LiteralPath $AppPath -Destination (Join-Path $stage 'agent-garrett.exe')
+Copy-Item -LiteralPath $AppPath -Destination (Join-Path $stage 'garrett.exe')
 Copy-Item -LiteralPath $NeuronPath -Destination (Join-Path $stage 'bin\neuron.exe')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE')
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'desk\assets\fonts\OFL.txt') -Destination (Join-Path $stage 'licenses\OpenDyslexic-OFL.txt')
@@ -200,7 +200,7 @@ $report = [ordered]@{
     publisher = $identity.publisher
     stagedDirectory = $stage
     packagePath = if ($StageOnly) { $null } else { $packagePath }
-    appSha256 = (Get-FileHash -LiteralPath (Join-Path $stage 'agent-garrett.exe') -Algorithm SHA256).Hash
+    appSha256 = (Get-FileHash -LiteralPath (Join-Path $stage 'garrett.exe') -Algorithm SHA256).Hash
     neuronSha256 = (Get-FileHash -LiteralPath (Join-Path $stage 'bin\neuron.exe') -Algorithm SHA256).Hash
     packageSha256 = if ($StageOnly) { $null } else { (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash }
 }

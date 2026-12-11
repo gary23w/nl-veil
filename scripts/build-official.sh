@@ -5,7 +5,7 @@
 # Agent Garrett — https://github.com/gary23w/agent-garrett
 #
 # Produces:
-#   • a FULL one-click bundle for THIS host  (ONE agent-garrett binary — server + desktop
+#   • a FULL one-click bundle for THIS host  (ONE garrett binary — server + desktop
 #     + web UI + CLI in a single exe — plus neuron and a launcher)
 #   • bin/server-only/ — the server cross-compiled for EVERY supported target
 #   • SHA256SUMS.txt + MANIFEST.txt saying exactly what each artifact contains
@@ -37,7 +37,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT="$ROOT/bin"
 ZIG=${ZIG:-zig}
 
-# VERSION comes from the binary's own literal so the artifacts can never disagree with `agent-garrett --version`.
+# VERSION comes from the binary's own literal so the artifacts can never disagree with `garrett --version`.
 VERSION=${VERSION:-$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' "$ROOT/src/main.zig" | head -1)}
 [ -n "$VERSION" ] || { echo "could not read VERSION from src/main.zig"; exit 1; }
 
@@ -138,8 +138,8 @@ say "building the app for $OS/$ARCH (ReleaseFast, stripped, GUI linked in)"
   fi
   "$ZIG" build --release=fast $ZCPU "$@" --cache-dir "$CACHE" --prefix "$STAGE/server"
 )
-SERVER="$STAGE/server/bin/agent-garrett$EXE"
-[ -f "$SERVER" ] || { say "agent-garrett binary missing at $SERVER"; exit 1; }
+SERVER="$STAGE/server/bin/garrett$EXE"
+[ -f "$SERVER" ] || { say "garrett binary missing at $SERVER"; exit 1; }
 
 # ---- 2. the neuron memory engine ----
 neuron=""
@@ -174,7 +174,7 @@ NAME="agent-garrett-v$VERSION-$OS-$ARCH$VARIANT"
 B="$OUT/$NAME"
 rm -rf "$B"
 mkdir -p "$B/bin"
-cp "$SERVER" "$B/agent-garrett$EXE"
+cp "$SERVER" "$B/garrett$EXE"
 [ -n "$neuron" ] && cp "$neuron" "$B/bin/neuron$EXE"
 printf '%s\n' 'veil-bundle-v1' > "$B/veil-install.txt"
 cp "$ROOT/LICENSE" "$B/LICENSE"
@@ -183,26 +183,26 @@ cp "$ROOT/LICENSE" "$B/LICENSE"
 cp "$SERVER" "$OUT/agent-garrett-update-v$VERSION-$OS-$ARCH$VARIANT-app"
 cp "$neuron" "$OUT/agent-garrett-update-v$VERSION-$OS-$ARCH$VARIANT-neuron"
 
-# Launcher. A bare `agent-garrett` now boots the server AND opens the desk (the one-click default), so the
+# Launcher. A bare `garrett` now boots the server AND opens the desk (the one-click default), so the
 # launcher needs no flag at all — it exists purely so double-clicking works on every OS.
 cat > "$B/start" <<'LAUNCH'
 #!/bin/sh
 # Start Agent Garrett: server + desktop, one click.
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$DIR"
-exec ./agent-garrett "$@"
+exec ./garrett "$@"
 LAUNCH
-# `start "" agent-garrett.exe` — the empty "" is the window TITLE argument, not a typo: without it cmd treats the
-# first quoted token as the title and would try to run nothing. Launching this way hands agent-garrett.exe off and
+# `start "" garrett.exe` — the empty "" is the window TITLE argument, not a typo: without it cmd treats the
+# first quoted token as the title and would try to run nothing. Launching this way hands garrett.exe off and
 # lets start.cmd exit, so double-clicking does NOT leave a dead console window parked on the taskbar for
-# the entire life of the server (the old `agent-garrett.exe %*` kept cmd blocked until the server died, and users
+# the entire life of the server (the old `garrett.exe %*` kept cmd blocked until the server died, and users
 # closed that window — killing the server — thinking it was junk).
 cat > "$B/start.cmd" <<'LAUNCHW'
 @echo off
 cd /d "%~dp0"
-start "" agent-garrett.exe %*
+start "" garrett.exe %*
 LAUNCHW
-chmod +x "$B/start" "$B/agent-garrett$EXE" 2>/dev/null || true
+chmod +x "$B/start" "$B/garrett$EXE" 2>/dev/null || true
 [ -n "$neuron" ] && chmod +x "$B/bin/neuron$EXE" 2>/dev/null || true
 
 cat > "$B/README.txt" <<TXT
@@ -213,14 +213,14 @@ LICENSES
   https://github.com/gary23w/agent-garrett/blob/v$VERSION/LICENSE
 
 RUN IT
-  Windows        double-click start.cmd  (or agent-garrett.exe)
-  macOS / Linux  ./start                 (or ./agent-garrett)
+  Windows        double-click start.cmd  (or garrett.exe)
+  macOS / Linux  ./start                 (or ./garrett)
 
 One click brings up both the local server and the desktop app.
 Then choose "Sign in with Agent Garrett" in Settings.
 
 OTHER WAYS TO RUN
-  agent-garrett --server-only     server alone, no desktop
+  garrett --server-only     server alone, no desktop
 
 UPDATES
   Settings -> App updates -> Update & restart. Finish active work first.
@@ -303,7 +303,7 @@ if [ "${1:-}" != "--host-only" ] && [ -z "$VARIANT" ]; then
     # links for Windows (zig ships its stubs) and silently FAILED for every Linux/macOS target, so those
     # server binaries never shipped. Server-only also cross-compiles cleanly (no GL/X11/framework deps).
     if ( cd "$ROOT" && "$ZIG" build --release=fast -Dapp=false -Dtarget="$ztarget" --cache-dir "$CACHE" --prefix "$STAGE/xc/$ztarget" ) >/dev/null 2>&1; then
-      cp "$STAGE/xc/$ztarget/bin/agent-garrett$xexe" "$XOUT/agent-garrett-server-v$VERSION-$xos-$xarch$xexe" 2>/dev/null && echo "ok" || echo "copy failed"
+      cp "$STAGE/xc/$ztarget/bin/garrett$xexe" "$XOUT/agent-garrett-server-v$VERSION-$xos-$xarch$xexe" 2>/dev/null && echo "ok" || echo "copy failed"
     else
       echo "FAILED"
     fi

@@ -53,13 +53,18 @@ fn imageIsVeil(path16: []const u16) bool {
         start = i + 1;
     };
     const base = path16[start..];
-    const want = "agent-garrett.exe";
-    if (base.len != want.len) return false;
-    for (base, want) |c16, w| {
-        const c: u16 = if (c16 >= 'A' and c16 <= 'Z') c16 + 32 else c16;
-        if (c != w) return false;
+    // "agent-garrett.exe" is the name through v1.1.50; an install updated from that version keeps it.
+    inline for (.{ "garrett.exe", "agent-garrett.exe" }) |want| {
+        if (base.len == want.len) {
+            var same = true;
+            for (base, want) |c16, w| {
+                const c: u16 = if (c16 >= 'A' and c16 <= 'Z') c16 + 32 else c16;
+                if (c != w) same = false;
+            }
+            if (same) return true;
+        }
     }
-    return true;
+    return false;
 }
 
 /// Native, no-subprocess: is `pid` a live process whose image is veil.exe (i.e. an actual worker)? false on

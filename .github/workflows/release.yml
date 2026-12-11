@@ -62,7 +62,7 @@ jobs:
       # The default build --full just made, the one every bundle ships, must run on any x86-64 CPU. v1.1.26
       # and v1.1.27 were compiled for the runner's own AVX-512 CPU and crashed on every machine without it.
       - name: CPU level of the default build
-        run: python3 scripts/check-cpu-level.py --level baseline "${TMPDIR:-/tmp}/nlveil-check-out/bin/agent-garrett"
+        run: python3 scripts/check-cpu-level.py --level baseline "${TMPDIR:-/tmp}/nlveil-check-out/bin/garrett"
 
   # full bundles: only on a tag or a manual dispatch
   bundle:
@@ -176,7 +176,7 @@ jobs:
           VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
           EXT=""
           [ "$RUNNER_OS" = "Windows" ] && EXT=".exe"
-          set -- "bin/agent-garrett-v$VERSION-${{ matrix.name }}/agent-garrett$EXT"
+          set -- "bin/agent-garrett-v$VERSION-${{ matrix.name }}/garrett$EXT"
           for f in bin/server-only/agent-garrett-server-v"$VERSION"-linux-x86_64 bin/server-only/agent-garrett-server-v"$VERSION"-windows-x86_64.exe; do
             [ -f "$f" ] && set -- "$@" "$f"
           done
@@ -203,7 +203,7 @@ jobs:
         run: |
           VERSION=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
           BUNDLE="bin/agent-garrett-v$VERSION-${{ matrix.name }}"
-          python scripts/check-linux-glibc.py "$BUNDLE/agent-garrett" "$BUNDLE/bin/neuron"
+          python scripts/check-linux-glibc.py "$BUNDLE/garrett" "$BUNDLE/bin/neuron"
 
       - name: Exercise packaged app and Cloudflare transports
         shell: bash

@@ -14,7 +14,7 @@ class BundleContents(unittest.TestCase):
     def make_bundle(self, directory, extra=None, omit=None, symlink=False):
         path = Path(directory) / "bundle.zip"
         root = "agent-garrett-v1.0.1-windows-x86_64/"
-        names = {"agent-garrett.exe", "bin/neuron.exe", "LICENSE", "README.txt", "veil-install.txt", "start", "start.cmd"}
+        names = {"garrett.exe", "bin/neuron.exe", "LICENSE", "README.txt", "veil-install.txt", "start", "start.cmd"}
         with zipfile.ZipFile(path, "w") as archive:
             for name in sorted(names - {omit}):
                 archive.writestr(root + name, b"synthetic fixture")

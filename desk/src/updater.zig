@@ -10,7 +10,25 @@ const bounded = @import("bounded.zig");
 const Io = std.Io;
 const dir = Io.Dir;
 const windows = builtin.os.tag == .windows;
-const exe = if (windows) "agent-garrett.exe" else "agent-garrett";
+const exe = if (windows) "garrett.exe" else "garrett";
+/// The name the app shipped under through v1.1.50. That version's updater installs every later version under this
+/// name, so an install that began there keeps it: the app runs, updates and restarts under either name.
+const exe_before = if (windows) "agent-garrett.exe" else "agent-garrett";
+
+/// Whether `base` is a file name the app is installed under.
+pub fn isAppName(base: []const u8) bool {
+    return std.mem.eql(u8, base, exe) or std.mem.eql(u8, base, exe_before);
+}
+
+/// The name the app has in the install folder `root`: the current one, or the earlier one where only that exists.
+fn installedName(io: Io, root: []const u8) []const u8 {
+    var b: [4200]u8 = undefined;
+    const now = std.fmt.bufPrint(&b, "{s}/" ++ exe, .{root}) catch return exe;
+    if (dir.cwd().access(io, now, .{})) |_| return exe else |_| {}
+    const before = std.fmt.bufPrint(&b, "{s}/" ++ exe_before, .{root}) catch return exe;
+    if (dir.cwd().access(io, before, .{})) |_| return exe_before else |_| {}
+    return exe;
+}
 const neuron = if (windows) "neuron.exe" else "neuron";
 const helper = if (windows) "helper.exe" else "helper";
 const staged_app = if (windows) "app.exe" else "app";
@@ -46,7 +64,7 @@ pub fn start() void {
     if (phase.load(.acquire) != .disabled) return;
     var b: [4096]u8 = undefined;
     const n = std.process.executablePath(context.io, &b) catch return;
-    if (!std.mem.eql(u8, std.fs.path.basename(b[0..n]), exe)) return;
+    if (!isAppName(std.fs.path.basename(b[0..n]))) return;
     const root = std.fs.path.dirname(b[0..n]) orelse return;
     const marker = std.fmt.allocPrint(context.gpa, "{s}/veil-install.txt", .{root}) catch return;
     defer context.gpa.free(marker);
@@ -363,7 +381,7 @@ pub fn apply(io: Io, a: std.mem.Allocator, pid_text: []const u8) !void {
 }
 
 fn restart(io: Io, a: std.mem.Allocator, root: []const u8, plan: Plan) !void {
-    const path = try std.fmt.allocPrint(a, "{s}/" ++ exe, .{root});
+    const path = try std.fmt.allocPrint(a, "{s}/{s}", .{ root, installedName(io, root) });
     defer a.free(path);
     var args: std.ArrayList([]const u8) = .empty;
     defer args.deinit(a);
@@ -373,7 +391,7 @@ fn restart(io: Io, a: std.mem.Allocator, root: []const u8, plan: Plan) !void {
 }
 
 fn installPair(io: Io, a: std.mem.Allocator, root: []const u8, stage: []const u8, plan: Plan) !void {
-    const paths = try pairPaths(a, root, stage);
+    const paths = try pairPaths(a, root, stage, installedName(io, root));
     defer for (paths) |p| a.free(p);
     try verify(io, paths[2], plan.app);
     try verify(io, paths[3], plan.engine);
@@ -396,12 +414,12 @@ fn installPair(io: Io, a: std.mem.Allocator, root: []const u8, stage: []const u8
     // Backups remain alongside the helper for recovery. User data and configuration are never moved.
 }
 
-fn pairPaths(a: std.mem.Allocator, root: []const u8, stage: []const u8) ![6][]u8 {
+fn pairPaths(a: std.mem.Allocator, root: []const u8, stage: []const u8, app: []const u8) ![6][]u8 {
     var paths: [6][]u8 = undefined;
     var count: usize = 0;
     errdefer for (paths[0..count]) |p| a.free(p);
     const bases = [_][]const u8{ root, root, stage, stage, stage, stage };
-    const names = [_][]const u8{ exe, "bin/" ++ neuron, staged_app, "neuron", "old-app", "old-neuron" };
+    const names = [_][]const u8{ app, "bin/" ++ neuron, staged_app, "neuron", "old-app", "old-neuron" };
     for (bases, names) |base, name| {
         paths[count] = try std.fmt.allocPrint(a, "{s}/{s}", .{ base, name });
         count += 1;
@@ -410,7 +428,7 @@ fn pairPaths(a: std.mem.Allocator, root: []const u8, stage: []const u8) ![6][]u8
 }
 
 fn rollbackInstalled(io: Io, a: std.mem.Allocator, root: []const u8, stage: []const u8) !void {
-    const paths = try pairPaths(a, root, stage);
+    const paths = try pairPaths(a, root, stage, installedName(io, root));
     defer for (paths) |p| a.free(p);
     dir.cwd().rename(paths[0], dir.cwd(), paths[2], io) catch return error.RollbackFailed;
     dir.cwd().rename(paths[1], dir.cwd(), paths[3], io) catch return error.RollbackFailed;
@@ -503,4 +521,36 @@ test "replacement preserves user data and a missing engine rolls the app back" {
     const user = try dir.cwd().readFileAlloc(io, root ++ "/user-data", a, .limited(32));
     defer a.free(user);
     try std.testing.expectEqualStrings("keep me", user);
+}
+
+test "an install that still has the earlier file name is updated and found under that name" {
+    const a = std.testing.allocator;
+    var threaded = Io.Threaded.init(a, .{});
+    defer threaded.deinit();
+    const io = threaded.io();
+    const root = "zig-updater-earlier-name-tmp";
+    const stage = root ++ "/.veil-update-test";
+    dir.cwd().deleteTree(io, root) catch {};
+    defer dir.cwd().deleteTree(io, root) catch {};
+    try dir.cwd().createDirPath(io, stage);
+    try dir.cwd().createDirPath(io, root ++ "/bin");
+    try std.testing.expectEqualStrings(exe, installedName(io, root));
+    try dir.cwd().writeFile(io, .{ .sub_path = root ++ "/" ++ exe_before, .data = "old app" });
+    try dir.cwd().writeFile(io, .{ .sub_path = root ++ "/bin/" ++ neuron, .data = "old engine" });
+    try dir.cwd().writeFile(io, .{ .sub_path = stage ++ "/" ++ staged_app, .data = "new" });
+    try dir.cwd().writeFile(io, .{ .sub_path = stage ++ "/neuron", .data = "new" });
+    try std.testing.expectEqualStrings(exe_before, installedName(io, root));
+    var hash: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash("new", &hash, .{});
+    const asset = Asset{ .name = "test", .browser_download_url = "", .size = 3, .digest = "sha256:" ++ std.fmt.bytesToHex(hash, .lower) };
+    try installPair(io, a, root, stage, .{ .app = asset, .engine = asset, .args = &.{}, .cwd = root });
+    const installed = try dir.cwd().readFileAlloc(io, root ++ "/" ++ exe_before, a, .limited(32));
+    defer a.free(installed);
+    try std.testing.expectEqualStrings("new", installed);
+    try std.testing.expectError(error.FileNotFound, dir.cwd().access(io, root ++ "/" ++ exe, .{}));
+    try rollbackInstalled(io, a, root, stage);
+    const back = try dir.cwd().readFileAlloc(io, root ++ "/" ++ exe_before, a, .limited(32));
+    defer a.free(back);
+    try std.testing.expectEqualStrings("old app", back);
+    try std.testing.expect(isAppName(exe) and isAppName(exe_before) and !isAppName(helper));
 }

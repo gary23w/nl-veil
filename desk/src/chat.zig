@@ -2807,12 +2807,17 @@ pub const Chat = struct {
     /// never re-implements a tool. Order: next to our own exe (release bundle colocates them) → the dev zig-out
     /// layout (desk/zig-out/bin → repo/zig-out/bin) → bare name on PATH. Written into `buf`.
     fn veilBinPath(self: *Chat, buf: []u8) []const u8 {
-        const exe = if (builtin.os.tag == .windows) "agent-garrett.exe" else "agent-garrett";
+        const exe = if (builtin.os.tag == .windows) "garrett.exe" else "garrett";
+        // The name through v1.1.50; an install updated from that version keeps it.
+        const exe_before = if (builtin.os.tag == .windows) "agent-garrett.exe" else "agent-garrett";
         var selfb: [1024]u8 = undefined;
         if (std.process.executablePath(self.io, &selfb)) |n| {
             const self_exe = selfb[0..n];
             if (std.fs.path.dirname(self_exe)) |dir| {
                 if (std.fmt.bufPrint(buf, "{s}/{s}", .{ dir, exe })) |c| {
+                    if (fileExists(self.io, c)) return c;
+                } else |_| {}
+                if (std.fmt.bufPrint(buf, "{s}/{s}", .{ dir, exe_before })) |c| {
                     if (fileExists(self.io, c)) return c;
                 } else |_| {}
                 if (std.fmt.bufPrint(buf, "{s}/../../../zig-out/bin/{s}", .{ dir, exe })) |c| {

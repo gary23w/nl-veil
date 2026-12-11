@@ -24,7 +24,9 @@ const exec_tool = @import("cli/exec_tool.zig");
 const cync = @import("worker/chat/sync.zig");
 const toolperf = @import("worker/chat/toolperf.zig");
 
-const VEIL_EXE = if (builtin.os.tag == .windows) "agent-garrett.exe" else "agent-garrett";
+const VEIL_EXE = if (builtin.os.tag == .windows) "garrett.exe" else "garrett";
+/// The name through v1.1.50; an install updated from that version keeps it.
+const VEIL_EXE_BEFORE = if (builtin.os.tag == .windows) "agent-garrett.exe" else "agent-garrett";
 
 // WINDOWS console + handle plumbing for a CLI that prints UTF-8 and spawns a detached daemon
 // (see dispatch/spawnDetached). Same extern pattern as the engine's raw-thread Sleep shim.
@@ -435,7 +437,9 @@ fn ensureServer(ctx: *Ctx) bool {
     var eb: [700]u8 = undefined;
     const exe = std.fmt.bufPrint(&eb, "{s}/zig-out/bin/{s}", .{ ctx.home, VEIL_EXE }) catch return false;
     const bundle = std.fmt.bufPrint(eb[350..], "{s}/{s}", .{ ctx.home, VEIL_EXE }) catch return false;
-    const bin = if (std.Io.Dir.cwd().access(ctx.io, exe, .{})) |_| exe else |_| bundle;
+    var bb: [350]u8 = undefined;
+    const before = std.fmt.bufPrint(&bb, "{s}/{s}", .{ ctx.home, VEIL_EXE_BEFORE }) catch return false;
+    const bin = if (std.Io.Dir.cwd().access(ctx.io, exe, .{})) |_| exe else |_| if (std.Io.Dir.cwd().access(ctx.io, bundle, .{})) |_| bundle else |_| if (std.Io.Dir.cwd().access(ctx.io, before, .{})) |_| before else |_| bundle;
     out("starting the veil server on :{d}...\n", .{ctx.port});
     // --server-only: a bare `veil` now also opens the desk (the one-click default), which a CLI verb must never
     // do — `veil chat` auto-starting the server should not pop a GUI window.

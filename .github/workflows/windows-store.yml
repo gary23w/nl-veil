@@ -89,7 +89,7 @@ jobs:
       - name: Check the CPU instruction level
         shell: pwsh
         run: |
-          python scripts/check-cpu-level.py --level baseline dist/windows-store/build/bin/agent-garrett.exe
+          python scripts/check-cpu-level.py --level baseline dist/windows-store/build/bin/garrett.exe
           if ($LASTEXITCODE -ne 0) { throw 'Store build uses instructions beyond the baseline CPU' }
       - name: Package for Store upload
         shell: pwsh

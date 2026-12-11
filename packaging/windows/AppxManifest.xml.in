@@ -15,7 +15,7 @@
   </Dependencies>
   <Resources><Resource Language="en-us" /></Resources>
   <Applications>
-    <Application Id="Veil" Executable="agent-garrett.exe" EntryPoint="windows.fullTrustApplication">
+    <Application Id="Veil" Executable="garrett.exe" EntryPoint="windows.fullTrustApplication">
       <uap:VisualElements DisplayName="@DISPLAY_NAME@"
           Description="An AI coding team that remembers your project."
           BackgroundColor="transparent"

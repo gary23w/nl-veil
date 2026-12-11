@@ -41,7 +41,7 @@ def verify_bundle(path):
     root = roots.pop()
     windows = "windows-" in root
     suffix = ".exe" if windows else ""
-    required = {"agent-garrett" + suffix, "bin/neuron" + suffix, "veil-install.txt", "LICENSE", "README.txt", "start", "start.cmd"}
+    required = {"garrett" + suffix, "bin/neuron" + suffix, "veil-install.txt", "LICENSE", "README.txt", "start", "start.cmd"}
     allowed = {root, root + "/bin"} | {root + "/" + name for name in required}
     if seen - allowed:
         raise ValueError("Bundle contains unexpected files or directories")
