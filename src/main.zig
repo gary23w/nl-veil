@@ -37,6 +37,7 @@ const garrett_oauth = @import("config/garrett_oauth.zig"); // the Agent Garrett 
 const garrett_chats = @import("config/garrett_chats.zig"); // web chats: the mirror, cloud turns, new chats
 const garrett_model = @import("config/garrett_model.zig"); // the relay every turn reaches the Agent Garrett model through
 const garrett_account = @import("config/garrett_account.zig"); // the signed-in account: plan, credits, usage
+const garrett_sentinel = @import("config/garrett_sentinel.zig"); // Sentinel for the account: status and the install command
 const cftools = @import("worker/cftools.zig"); // isLoopbackRoot — the NL_CF_API_ROOT gate
 const cf_r2 = @import("config/cf_r2.zig");
 const cf_tunnel = @import("config/cf_tunnel.zig");
@@ -73,7 +74,7 @@ const log = std.log.scoped(.server);
 // THE single source of release identity. scripts/build-official.sh seds this literal out of this file to
 // name every artifact (veil-v<VERSION>-<os>-<arch>.zip, veil-server-v<VERSION>-…), so the binary can never
 // report a version its own bundle disagrees with. Bump it here and the whole release follows.
-const VERSION = "1.0.1";
+const VERSION = "1.1.50";
 
 const ASSET_HTML = @embedFile("index.html");
 const ASSET_JS = @embedFile("workspace.js") ++ "\n" ++ @embedFile("app.js");
@@ -851,6 +852,8 @@ pub fn main(init: std.process.Init) !void {
     router.get("/api/v1/garrett/settings", garrett_account.settings, .{});
     router.post("/api/v1/garrett/settings", garrett_account.settings, .{});
     router.post("/api/v1/garrett/billing", garrett_account.billingLink, .{});
+    router.get("/api/v1/garrett/sentinel", garrett_sentinel.status, .{});
+    router.post("/api/v1/garrett/sentinel/install", garrett_sentinel.install, .{});
     router.get("/api/v1/oauth/garrett/callback", garrett_oauth.callback, .{});
     router.post("/api/v1/oauth/cloudflare/start", cf_oauth.start, .{});
     router.get("/api/v1/oauth/cloudflare/callback", cf_oauth.callback, .{});
@@ -2156,6 +2159,7 @@ const ROUTE_MODS = [_]struct { alias: []const u8, src: []const u8 }{
     .{ .alias = "cf_oauth", .src = @embedFile("config/cf_oauth.zig") },
     .{ .alias = "garrett_oauth", .src = @embedFile("config/garrett_oauth.zig") },
     .{ .alias = "garrett_account", .src = @embedFile("config/garrett_account.zig") },
+    .{ .alias = "garrett_sentinel", .src = @embedFile("config/garrett_sentinel.zig") },
     .{ .alias = "garrett_chats", .src = @embedFile("config/garrett_chats.zig") },
     .{ .alias = "garrett_model", .src = @embedFile("config/garrett_model.zig") },
     .{ .alias = "cf_r2", .src = @embedFile("config/cf_r2.zig") },

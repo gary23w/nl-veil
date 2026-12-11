@@ -3,6 +3,9 @@
 const std = @import("std");
 pub const dashboard = "https://agent.garrettstimpson.ca/dashboard";
 pub const logs = "https://agent.garrettstimpson.ca/logs";
+/// The service's plans, on its dashboard.
+pub const plans = "https://agent.garrettstimpson.ca/dashboard#choose-plan";
+const service = "https://agent.garrettstimpson.ca/";
 
 /// Where a billing page may open: the Agent Garrett site, or Stripe's own checkout and billing pages.
 pub fn billingUrl(url: []const u8) bool {
@@ -216,6 +219,143 @@ test "the setup switches parse, and no saved mode is neither Auto nor chosen" {
     const none = Switches.parse(std.testing.allocator, "{\"set_known\":true,\"set_mode\":\"\"}");
     try std.testing.expect(none.known and !none.auto and !none.mode_set);
     try std.testing.expect(!Switches.parse(std.testing.allocator, "nope").known);
+}
+
+// ------------------------------------------------------------------------------ Sentinel
+//
+// Sentinel is the service's agent for a computer. The wording below is the web dashboard's own (its Sentinel
+// panel): the choice of what Sentinel does, what each choice means, and the consent the owner gives.
+
+/// The consent this wording covers. An account asked for another version is sent to the dashboard.
+pub const sentinel_consent_version = "garrett-sentinel-install-v1";
+pub const sentinel_choice = "What Sentinel does about a hostile program";
+pub const sentinel_consent = "I own or manage the computers I will run this on, and I authorize Sentinel to watch their running programs and connections and to act as chosen above.";
+
+pub const SentinelMode = struct { id: []const u8, label: [:0]const u8, about: []const u8 };
+/// In the dashboard's order; the first is its default.
+pub const sentinel_modes = [_]SentinelMode{
+    .{ .id = "pause", .label = "Pause it and ask me (recommended)", .about = "Sentinel freezes the program and everything it started, and tells you. It stays frozen until you stop it or let it continue here. Freezing is reversible." },
+    .{ .id = "decide", .label = "Pause it and use AI-assisted response (Sentinel AI)", .about = "Sentinel freezes the program, then AI judges it: it ends the program only when it is highly confident; otherwise it stays frozen until you decide here. The AI never lets a frozen program continue. Included with Sentinel AI." },
+    .{ .id = "kill", .label = "End it at once", .about = "Sentinel ends the program and everything it started at once, then tells you. This cannot be undone: a false alarm ends a legitimate program. Mark a program as yours and Sentinel leaves it alone." },
+    .{ .id = "report", .label = "Only report it", .about = "Sentinel only tells you. Nothing is paused or stopped." },
+};
+
+/// Sentinel for the signed-in account, as the local server reports it (GET /api/v1/garrett/sentinel).
+/// `read`: an answer arrived. `known`: the service answered it. -1 devices: not reported.
+pub const Sentinel = struct {
+    read: bool = false,
+    known: bool = false,
+    sentinel_ai: bool = false,
+    install_active: bool = false,
+    consent_ok: bool = false,
+    devices: i64 = -1,
+    agent_version: Text(24) = .{},
+    manage_url: Text(160) = .{},
+    err: Text(240) = .{},
+
+    const Wire = struct { known: bool = false, sentinel_ai: bool = false, install_active: bool = false, devices: i64 = -1, consent_version: []const u8 = "", agent_version: []const u8 = "", manage_url: []const u8 = "", err: []const u8 = "" };
+
+    pub fn parse(gpa: std.mem.Allocator, body: []const u8) Sentinel {
+        const p = std.json.parseFromSlice(Wire, gpa, body, .{ .ignore_unknown_fields = true }) catch return .{};
+        defer p.deinit();
+        const w = p.value;
+        var s: Sentinel = .{ .read = true, .known = w.known, .sentinel_ai = w.sentinel_ai, .install_active = w.install_active, .consent_ok = std.mem.eql(u8, w.consent_version, sentinel_consent_version), .devices = w.devices };
+        s.agent_version.set(w.agent_version);
+        // Only the service's own pages are opened from here.
+        if (std.mem.startsWith(u8, w.manage_url, service) and w.manage_url.len <= 160) s.manage_url.set(w.manage_url);
+        s.err.set(w.err);
+        return s;
+    }
+};
+
+/// One "Protect this computer" press, from the press to its outcome.
+pub const SentinelRun = struct {
+    pub const State = enum { idle, busy, started, paste, failed };
+    state: State = .idle,
+    /// Counts outcomes, so the screen can tell a new one from the one it already showed.
+    gen: u32 = 0,
+    /// Seconds the install command still worked for when the outcome arrived.
+    left_s: i64 = 0,
+    notice: Text(480) = .{},
+    err: Text(240) = .{},
+    /// The command to paste into a terminal (macOS and Linux). It carries the one-hour key.
+    unix: Text(1024) = .{},
+
+    pub fn wipe(r: *SentinelRun) void {
+        std.crypto.secureZero(u8, &r.unix.buf);
+        r.unix.len = 0;
+    }
+};
+
+/// The local server's answer to an install request (POST /api/v1/garrett/sentinel/install).
+pub const SentinelInstall = struct {
+    ok: bool = false,
+    expires_at: i64 = 0,
+    err: []const u8 = "",
+    notice: []const u8 = "",
+    windows: []const u8 = "",
+    unix: []const u8 = "",
+};
+
+/// The arguments the system PowerShell is started with to run `command` as administrator: no profile, the
+/// window left open on the result, and the command as one double-quoted argument. Null when the command
+/// could not be passed that way whole (a double quote, a control or non-ASCII byte, or no room).
+pub fn sentinelElevatedArgs(buf: []u8, command: []const u8) ?[]const u8 {
+    if (command.len == 0) return null;
+    for (command) |c| if (c == '"' or c < 0x20 or c >= 0x7f) return null;
+    // A backslash before the closing quote would escape it.
+    if (command[command.len - 1] == '\\') return null;
+    return std.fmt.bufPrint(buf, "-NoProfile -NoExit -Command \"{s}\"", .{command}) catch null;
+}
+
+test "Sentinel status parses, and only the service's own manage page is kept" {
+    const a = std.testing.allocator;
+    const s = Sentinel.parse(a, "{\"ok\":true,\"signed_in\":true,\"known\":true,\"sentinel_ai\":true,\"install_active\":false,\"install_expires\":0,\"devices\":2,\"install_mode\":\"\",\"consent_version\":\"garrett-sentinel-install-v1\",\"agent_version\":\"1.9.3\",\"manage_url\":\"https://agent.garrettstimpson.ca/dashboard\",\"err\":\"\"}");
+    try std.testing.expect(s.read and s.known and s.sentinel_ai and s.consent_ok and !s.install_active);
+    try std.testing.expectEqual(@as(i64, 2), s.devices);
+    try std.testing.expectEqualStrings("1.9.3", s.agent_version.str());
+    try std.testing.expectEqualStrings("https://agent.garrettstimpson.ca/dashboard", s.manage_url.str());
+    const other = Sentinel.parse(a, "{\"known\":true,\"sentinel_ai\":false,\"consent_version\":\"garrett-sentinel-install-v2\",\"manage_url\":\"https://agent.garrettstimpson.ca.evil.example/dashboard\"}");
+    try std.testing.expect(other.read and other.known and !other.sentinel_ai and !other.consent_ok);
+    try std.testing.expectEqual(@as(i64, -1), other.devices);
+    try std.testing.expectEqualStrings("", other.manage_url.str());
+    const refused = Sentinel.parse(a, "{\"known\":false,\"err\":\"Agent Garrett could not be reached.\"}");
+    try std.testing.expect(refused.read and !refused.known);
+    try std.testing.expectEqualStrings("Agent Garrett could not be reached.", refused.err.str());
+    try std.testing.expect(!Sentinel.parse(a, "not json").read);
+}
+
+test "the four Sentinel modes are the service's, with pause first" {
+    try std.testing.expectEqualStrings("pause", sentinel_modes[0].id);
+    for ([_][]const u8{ "report", "pause", "decide", "kill" }) |want| {
+        var found = false;
+        for (sentinel_modes) |m| {
+            if (std.mem.eql(u8, m.id, want)) found = true;
+        }
+        try std.testing.expect(found);
+    }
+}
+
+test "the elevated PowerShell takes the command as one quoted argument, or not at all" {
+    var b: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("-NoProfile -NoExit -Command \"$p='x'; & { Write-Output $p }\"", sentinelElevatedArgs(&b, "$p='x'; & { Write-Output $p }").?);
+    for ([_][]const u8{ "", "Write-Output \"x\"", "a\nb", "a\tb", "caf\xc3\xa9", "dir C:\\" }) |bad| try std.testing.expect(sentinelElevatedArgs(&b, bad) == null);
+    var small: [8]u8 = undefined;
+    try std.testing.expect(sentinelElevatedArgs(&small, "Write-Output 1") == null);
+}
+
+test "an install answer parses with its commands whole, and a spent run forgets its command" {
+    const a = std.testing.allocator;
+    const p = try std.json.parseFromSlice(SentinelInstall, a, "{\"ok\":true,\"expires_at\":1800003600,\"mode\":\"pause\",\"notice\":\"Keep it private.\",\"windows\":\"& { 'a' }\",\"unix\":\"printf %s \\\"$b\\\"\"}", .{ .ignore_unknown_fields = true });
+    defer p.deinit();
+    try std.testing.expect(p.value.ok);
+    try std.testing.expectEqualStrings("printf %s \"$b\"", p.value.unix);
+    try std.testing.expectEqualStrings("& { 'a' }", p.value.windows);
+    var run: SentinelRun = .{};
+    run.unix.set(p.value.unix);
+    run.wipe();
+    try std.testing.expectEqual(@as(usize, 0), run.unix.len);
+    for (run.unix.buf[0..16]) |c| try std.testing.expectEqual(@as(u8, 0), c);
 }
 
 /// What the membership opens. Chat, tasks, the dashboard and Settings are every plan's.

@@ -120,11 +120,16 @@ async function closeTab(tabId) {
 
 async function execute(cmd) {
   if (cmd.method === "Ext.openTab") return await openTab();
-  if (cmd.method === "Ext.closeTab") return await closeTab(Number(cmd.sessionId) || (await getTab()));
+  if (cmd.method === "Ext.closeTab") return await closeTab(await getTab());
   if (cmd.method === "Ext.ping") return { ok: true, browser: BROWSER, version: VERSION };
   if (cmd.method === "Ext.events") return drainEvents();
 
-  const tabId = Number(cmd.sessionId) || (await getTab());
+  // Only ever the tab this extension opened itself: a command that names any other tab is refused, so
+  // whatever is on the other end of the link can never reach a tab you are reading.
+  const tabId = await getTab();
+  if (cmd.sessionId !== undefined && cmd.sessionId !== null && cmd.sessionId !== "" && Number(cmd.sessionId) !== tabId) {
+    throw new Error("that is not the tab Agent Garrett opened");
+  }
   if (!tabId) throw new Error("no tab is attached — Agent Garrett must open one first");
 
   // The service worker may have been evicted and restarted between commands, or the user may have closed
@@ -263,53 +268,13 @@ chrome.debugger.onDetach.addListener(async (source) => {
   if (source.tabId && (await getTab()) === source.tabId) await setTab(0);
 });
 
-// THE WEB CHAT (bridge.js): the nl-veil chat page has no local server to pair with, so its commands arrive here
-// as messages from the one content script the manifest injects into that page. Three gates, all here:
-//   1. the sender must be that content script on the chat page (a tab of this browser, at one of its addresses);
-//   2. the user must have ticked "Let the web chat drive a tab" in the popup (off until they do);
-//   3. execute() only ever touches the one tab the veil opened itself, never the tab the user is reading.
-// The chat moved to its own domain; its old github.io address redirects there and stays in the list for that move.
-const WEB_CHATS = ["https://veil.garrettstimpson.ca/chat/", "https://gary23w.github.io/nl-veil/chat/"];
-const fromWebChat = (sender) => !!sender.tab && typeof sender.url === "string" && WEB_CHATS.some((u) => sender.url.startsWith(u));
-
-async function webAllowed() {
-  return !!(await chrome.storage.local.get("web_allowed")).web_allowed;
-}
-
-// The popup's controls, and the web chat's commands.
+// The popup's controls. Only this extension's own pages may send them.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
-    if (msg.type === "web-status") {
-      reply({ version: VERSION, browser: BROWSER, allowed: fromWebChat(sender) && (await webAllowed()) });
-      return;
-    }
-    if (msg.type === "web") {
-      if (!fromWebChat(sender)) return reply({ err: "only the Agent Garrett web chat may send commands" });
-      if (!(await webAllowed())) return reply({ err: "not allowed: open the Agent Garrett browser link popup and tick 'Let the web chat drive a tab'" });
-      try {
-        // No sessionId is taken from the page: a page that could name a tab could reach the tabs you are
-        // reading. execute() then falls back to the veil's own tab, the only one this path may touch.
-        const cmd = msg.cmd || {};
-        reply({ result: await execute({ method: String(cmd.method || ""), params: cmd.params || {} }) });
-      } catch (e) {
-        reply({ err: String((e && e.message) || e) });
-      }
-      return;
-    }
-    if (msg.type === "web-allow") {
-      // only this extension's own pages (the popup) set this; a content script's sender is the web page's address
-      if (!String(sender.url || "").startsWith(chrome.runtime.getURL(""))) return reply({ ok: false });
-      await chrome.storage.local.set({ web_allowed: !!msg.allowed });
-      if (!msg.allowed) {
-        const tabId = await getTab();
-        if (tabId) await closeTab(tabId); // taking the permission back takes the tab back
-      }
-      reply({ ok: true });
-      return;
-    }
+    if (sender.id !== chrome.runtime.id || !String(sender.url || "").startsWith(chrome.runtime.getURL(""))) return reply({ ok: false });
     if (msg.type === "status") {
       const c = await cfg();
-      reply({ ...c, tabId: await getTab(), browser: BROWSER, version: VERSION, running, web_allowed: await webAllowed() });
+      reply({ port: c.port, paused: c.paused, linked: !!c.token && !!c.port, tabId: await getTab(), browser: BROWSER, version: VERSION, running });
       return;
     }
     if (msg.type === "connect") {

@@ -65,10 +65,39 @@ fn fromLoopback(req: *httpz.Request) bool {
     };
 }
 
+/// Whether `host` (a request's Host header) names this machine itself: `127.x.x.x`, `localhost` or `[::1]`,
+/// with or without a port. A web page whose own name was re-pointed at 127.0.0.1 (DNS rebinding) reaches this
+/// socket from loopback and can read the answer, but its requests still carry its own name here.
+pub fn localName(host: []const u8) bool {
+    var rest = host;
+    if (std.mem.startsWith(u8, rest, "[::1]")) {
+        rest = rest[5..];
+    } else {
+        const end = std.mem.indexOfScalar(u8, rest, ':') orelse rest.len;
+        const name = rest[0..end];
+        if (!std.mem.eql(u8, name, "localhost")) {
+            if (!std.mem.startsWith(u8, name, "127.")) return false;
+            for (name) |c| if (!(std.ascii.isDigit(c) or c == '.')) return false;
+        }
+        rest = rest[end..];
+    }
+    if (rest.len == 0) return true;
+    if (rest[0] != ':' or rest.len == 1) return false;
+    for (rest[1..]) |c| if (!std.ascii.isDigit(c)) return false;
+    return true;
+}
+
+/// Whether the request is a browser extension's or a plain program's: a request that names an Origin is a
+/// browser's, and only an extension's own origin may pair.
+fn extensionOrigin(req: *httpz.Request) bool {
+    const o = req.header("origin") orelse return true;
+    return std.mem.startsWith(u8, o, "chrome-extension://") or std.mem.startsWith(u8, o, "moz-extension://");
+}
+
 /// POST /api/v1/browser/ext/pair → {ok:true, token}. LOOPBACK ONLY. Idempotent: the same process always
 /// returns the same token, so re-pairing after a browser restart never orphans a live extension.
 pub fn pair(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
-    if (!fromLoopback(req)) {
+    if (!fromLoopback(req) or !localName(req.header("host") orelse "") or !extensionOrigin(req)) {
         res.status = 403;
         try res.json(.{ .ok = false, .err = "browser pairing is only available from this machine" }, .{});
         return;
@@ -260,6 +289,7 @@ test "pair is loopback-only, and the token it mints is the one the relay accepts
         var web = httpz.testing.init(.{});
         defer web.deinit();
         setPeer(&web, .{ 127, 0, 0, 1 }, 51000);
+        web.header("host", "127.0.0.1:8787");
         try pair(&ta.app, web.req, web.res);
         try web.expectStatus(200);
         const p = try std.json.parseFromSlice(std.json.Value, gpa, try web.getBody(), .{});
@@ -273,6 +303,7 @@ test "pair is loopback-only, and the token it mints is the one the relay accepts
         var web = httpz.testing.init(.{});
         defer web.deinit();
         setPeer(&web, .{ 127, 0, 0, 1 }, 51001);
+        web.header("host", "127.0.0.1:8787");
         try pair(&ta.app, web.req, web.res);
         const p = try std.json.parseFromSlice(std.json.Value, gpa, try web.getBody(), .{});
         defer p.deinit();
@@ -402,4 +433,35 @@ test "a paired but malformed /result is rejected, not crashed into" {
         try std.testing.expect(std.mem.indexOf(u8, try web.getBody(), "\"delivered\":false") != null);
     }
     ext.disconnect(io);
+}
+
+test "pairing refuses a web page: a re-pointed name or a page's origin, even from loopback" {
+    const gpa = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{ .environ = http.testEnviron() });
+    defer threaded.deinit();
+    const io = threaded.io();
+    var ta = try http.testApp(gpa, io, "zig-extapi-rebind-tmp");
+    defer ta.deinit();
+
+    try std.testing.expect(localName("127.0.0.1") and localName("127.0.0.1:8787") and localName("localhost:8811") and localName("[::1]:8787"));
+    for ([_][]const u8{ "", "attacker.example", "attacker.example:8787", "127.attacker.example", "127.0.0.1.attacker.example:80", "localhost.attacker.example", "127.0.0.1:", "127.0.0.1:80x", "[::1]x" }) |h| try std.testing.expect(!localName(h));
+
+    const Case = struct { host: ?[]const u8, origin: ?[]const u8, status: u16 };
+    for ([_]Case{
+        .{ .host = null, .origin = null, .status = 403 },
+        .{ .host = "attacker.example:8787", .origin = null, .status = 403 },
+        .{ .host = "127.0.0.1:8787", .origin = "https://attacker.example", .status = 403 },
+        .{ .host = "127.0.0.1:8787", .origin = "http://127.0.0.1:8787", .status = 403 },
+        .{ .host = "127.0.0.1:8787", .origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop", .status = 200 },
+        .{ .host = "127.0.0.1:8787", .origin = null, .status = 200 },
+    }) |c| {
+        var web = httpz.testing.init(.{});
+        defer web.deinit();
+        setPeer(&web, .{ 127, 0, 0, 1 }, 51010);
+        if (c.host) |h| web.header("host", h);
+        if (c.origin) |o| web.header("origin", o);
+        try pair(&ta.app, web.req, web.res);
+        try web.expectStatus(c.status);
+        if (c.status != 200) try std.testing.expect(std.mem.indexOf(u8, try web.getBody(), "token") == null);
+    }
 }

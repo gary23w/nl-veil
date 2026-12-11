@@ -351,6 +351,10 @@ const Ui = struct {
     // deploy dropdowns
     open_dd: DdKind = .none,
     gm_open: bool = false, // Settings > Models: the model list is open
+    sen_mode: u8 = 0, // Settings > Agent > Sentinel: the chosen garrett_setup.sentinel_modes row (0 = pause)
+    sen_consent: bool = false, // the Sentinel consent box; cleared after each "Protect this computer"
+    sen_gen: u32 = 0, // the last Sentinel outcome this screen has shown
+    sen_seen_at: f64 = 0, // when it first showed it (rl.getTime), for the time the command has left
     dd_rect: t.Rect = .{ .x = 0, .y = 0, .width = 0, .height = 0 },
     dd_scroll: f32 = 0, // scroll offset (rows) for a long dropdown list
     // window chrome
@@ -3998,8 +4002,125 @@ fn drawAccountRows(store: *Store, x: f32, y0: f32, colw: f32) f32 {
     return y + t.BTN_MD + t.GAP * 2;
 }
 
+const SentinelSnap = struct { s: garrett_setup.Sentinel, state: garrett_setup.SentinelRun.State, gen: u32, left_s: i64, notice: garrett_setup.Text(480), err: garrett_setup.Text(240), has_unix: bool };
+
+fn sentinelSnap(store: *Store) SentinelSnap {
+    store.lock();
+    defer store.unlock();
+    const r = &store.sentinel_run;
+    return .{ .s = store.garrett_sentinel, .state = r.state, .gen = r.gen, .left_s = r.left_s, .notice = r.notice, .err = r.err, .has_unix = r.unix.len > 0 };
+}
+
+/// Copy the kept terminal command to the clipboard. It is never drawn: it carries the install key.
+fn copySentinelCommand(store: *Store) void {
+    var cb: [1025]u8 = undefined;
+    defer std.crypto.secureZero(u8, &cb);
+    const n = blk: {
+        store.lock();
+        defer store.unlock();
+        const cmd = store.sentinel_run.unix.str();
+        @memcpy(cb[0..cmd.len], cmd);
+        break :blk cmd.len;
+    };
+    if (n == 0) return;
+    cb[n] = 0;
+    rl.setClipboardText(cb[0..n :0]);
+    store.pushNotif("Sentinel", "The command was copied. Paste it into a terminal on this computer.", 0);
+}
+
+/// Sentinel for the signed-in account: what it has, and "Protect this computer" when its plan includes it.
+/// The choices and the consent are the web dashboard's own wording (garrett.zig).
+fn drawSentinelRows(store: *Store, x: f32, y0: f32, colw: f32) f32 {
+    const snap = sentinelSnap(store);
+    const s = snap.s;
+    var y = y0;
+    flabel(x, y, "SENTINEL");
+    y += 20;
+    const again = t.z("Check again", .{});
+    if (!s.read) return helpPara("Reading Sentinel from Agent Garrett...", x, y, colw) + t.GAP;
+    if (!s.known) {
+        y = helpPara(if (s.err.len > 0) s.err.str() else "Sentinel could not be read from Agent Garrett.", x, y, colw) + t.GAP;
+        if (t.button(.{ .x = x, .y = y, .width = t.btnW(again, t.BTN_MD) + 20, .height = t.BTN_MD }, again, t.blue, true)) store.pushCmd(store_mod.mkCmd(.garrett_sentinel, "", ""));
+        return y + t.BTN_MD + t.GAP * 2;
+    }
+    if (!s.sentinel_ai) {
+        y = helpPara("Sentinel in this app needs the Sentinel AI plan.", x, y, colw) + t.GAP;
+        const see = t.z("See plans", .{});
+        const sw = t.btnW(see, t.BTN_MD) + 20;
+        if (t.button(.{ .x = x, .y = y, .width = sw, .height = t.BTN_MD }, see, t.green, true)) store.pushCmd(store_mod.mkCmd(.open_url, "", garrett_setup.plans));
+        if (t.button(.{ .x = x + sw + t.GAP, .y = y, .width = t.btnW(again, t.BTN_MD) + 20, .height = t.BTN_MD }, again, t.blue, true)) store.pushCmd(store_mod.mkCmd(.garrett_sentinel, "", ""));
+        return y + t.BTN_MD + t.GAP * 2;
+    }
+    if (s.devices >= 0) y = helpPara(t.z("Computers watched: {d}", .{s.devices}), x, y, colw);
+    if (s.agent_version.len > 0) y = helpPara(t.z("Sentinel version: {s}", .{s.agent_version.str()}), x, y, colw);
+    if (s.install_active) y = helpPara("An install command is active for this account. Creating a new one replaces it.", x, y, colw);
+    y += t.GAP;
+    const manage = t.z("Manage in dashboard", .{});
+    const mw = t.btnW(manage, t.BTN_MD) + 20;
+    if (!s.consent_ok) {
+        y = helpPara("This version of the app cannot create a Sentinel install command. Use the dashboard.", x, y, colw) + t.GAP;
+        if (s.manage_url.len > 0) {
+            if (t.button(.{ .x = x, .y = y, .width = mw, .height = t.BTN_MD }, manage, t.blue, true)) store.pushCmd(store_mod.mkCmd(.open_url, "", s.manage_url.str()));
+            y += t.BTN_MD + t.GAP * 2;
+        }
+        return y;
+    }
+    y = helpPara(garrett_setup.sentinel_choice, x, y, colw) + 4;
+    const row_w = @min(colw, 560);
+    if (ui.sen_mode >= garrett_setup.sentinel_modes.len) ui.sen_mode = 0;
+    for (garrett_setup.sentinel_modes, 0..) |m, i| {
+        if (t.checkbox(.{ .x = x, .y = y, .width = row_w, .height = 26 }, m.label, ui.sen_mode == i)) ui.sen_mode = @intCast(i);
+        y += 30;
+    }
+    const mode = garrett_setup.sentinel_modes[ui.sen_mode];
+    y = helpPara(mode.about, x, y, colw) + t.GAP;
+    // The consent, word for word, beside its box: it is too long for one checkbox line.
+    if (t.checkbox(.{ .x = x, .y = y, .width = 22, .height = 22 }, t.z("", .{}), ui.sen_consent)) ui.sen_consent = !ui.sen_consent;
+    y = @max(helpPara(garrett_setup.sentinel_consent, x + 30, y + 3, colw - 30), y + 22) + t.GAP;
+    const busy = snap.state == .busy;
+    const protect = t.zs(if (busy) "Creating the install command..." else "Protect this computer");
+    const pw = t.btnW(protect, t.BTN_MD) + 20;
+    if (t.button(.{ .x = x, .y = y, .width = pw, .height = t.BTN_MD }, protect, t.green, ui.sen_consent and !busy)) {
+        store.pushCmd(store_mod.mkCmd(.garrett_sentinel_install, mode.id, ""));
+        ui.sen_consent = false;
+    }
+    if (s.manage_url.len > 0) {
+        var bx = x + pw + t.GAP;
+        if (bx + mw > x + colw) {
+            bx = x;
+            y += t.BTN_MD + t.GAP;
+        }
+        if (t.button(.{ .x = bx, .y = y, .width = mw, .height = t.BTN_MD }, manage, t.blue, true)) store.pushCmd(store_mod.mkCmd(.open_url, "", s.manage_url.str()));
+    }
+    y += t.BTN_MD + t.GAP;
+    if (snap.gen != ui.sen_gen) {
+        ui.sen_gen = snap.gen;
+        ui.sen_seen_at = rl.getTime();
+    }
+    switch (snap.state) {
+        .idle, .busy => {},
+        .failed => y = helpPara(if (snap.err.len > 0) snap.err.str() else "The install command could not be created.", x, y, colw) + t.GAP,
+        .started, .paste => {
+            if (snap.state == .started) {
+                y = helpPara("The Sentinel installer was started in an administrator PowerShell window. Its result is shown there.", x, y, colw);
+            } else {
+                y = helpPara("Paste this command into a terminal on this computer and press Enter. It has to be run there because the installer asks for the administrator password.", x, y, colw) + 4;
+                const copy = t.z("Copy Linux or macOS command", .{});
+                if (t.button(.{ .x = x, .y = y, .width = t.btnW(copy, t.BTN_MD) + 20, .height = t.BTN_MD }, copy, t.blue, snap.has_unix)) copySentinelCommand(store);
+                y += t.BTN_MD + t.GAP;
+            }
+            const left: i64 = snap.left_s - @as(i64, @intFromFloat(@max(0, rl.getTime() - ui.sen_seen_at)));
+            y = helpPara(if (left > 0) t.z("An install command works for one hour. This one has about {d} minutes left.", .{@divTrunc(left + 59, 60)}) else t.z("An install command works for one hour. This one has run out.", .{}), x, y, colw);
+            if (snap.notice.len > 0) y = helpPara(snap.notice.str(), x, y, colw);
+            y += t.GAP;
+        },
+    }
+    return y + t.GAP;
+}
+
 fn drawGarrettSignedIn(store: *Store, g: *const GarrettSnap, x: f32, y0: f32, colw: f32) f32 {
     var y = drawAccountRows(store, x, y0, colw);
+    y = drawSentinelRows(store, x, y, colw);
     y = helpPara("Garrett is available to chat and swarms. Your web app chats appear in the chat list.", x, y, colw) + t.GAP;
     if (t.button(.{ .x = x, .y = y, .width = @min(colw, 180), .height = t.BTN_MD }, t.z("Open live agent logs", .{}), t.blue, true)) store.pushCmd(store_mod.mkCmd(.open_url, "", garrett_setup.logs));
     y += t.BTN_MD + t.GAP;
@@ -4274,7 +4395,9 @@ fn drawChatLeft(store: *Store, r: t.Rect, convs: []const store_mod.ConvRow, acti
     }
     const new_chat = t.Rect{ .x = r.x + 10, .y = r.y + 40, .width = r.width - 20, .height = 32 };
     if (t.buttonSolid(new_chat, "+ New chat", t.blue, true)) {
-        store.pushCmd(store_mod.mkCmd(.garrett_new_chat, "", "")); // a chat on the account, run by the network
+        // A chat on this computer: the hosted model through the sign-in, the tools here, the reply streamed.
+        // (A web chat runs on the service and cannot reach this machine; those are started in the web app.)
+        store.pushChatCmd(store_mod.mkChatCmd(.new_conv, "", ""));
         ui.c_renaming = false;
         ui.chat_follow = true;
     }

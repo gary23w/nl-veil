@@ -18,6 +18,40 @@ const log = @import("log.zig");
 
 const Store = store_mod.Store;
 
+const win_shell = if (builtin.os.tag == .windows) struct {
+    extern "shell32" fn ShellExecuteW(hwnd: ?*anyopaque, op: [*:0]const u16, file: [*:0]const u16, params: ?[*:0]const u16, dir: ?[*:0]const u16, show: c_int) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GetSystemDirectoryW(buf: [*]u16, len: u32) callconv(.winapi) u32;
+    extern "kernel32" fn GetLastError() callconv(.winapi) u32;
+} else struct {};
+
+/// Run a PowerShell command as administrator on Windows: the system's own PowerShell (by its full path in
+/// the system directory, never a search), started through the shell's "runas" verb so Windows shows its
+/// administrator prompt, in a visible window that stays open on the result. Null when it was started; else
+/// why not. The command line is wiped here once the shell has it.
+fn runElevated(command: []const u8) ?[]const u8 {
+    if (builtin.os.tag != .windows) return "This is only done on Windows.";
+    var ab: [2048]u8 = undefined;
+    defer std.crypto.secureZero(u8, &ab);
+    const args = garrett_account.sentinelElevatedArgs(&ab, command) orelse return "The install command could not be passed to PowerShell. Nothing was run.";
+    var wargs: [2049]u16 = undefined;
+    defer std.crypto.secureZero(u16, &wargs);
+    for (args, 0..) |ch, i| wargs[i] = ch; // ASCII, checked by sentinelElevatedArgs
+    wargs[args.len] = 0;
+    var exe: [400]u16 = undefined;
+    const n = win_shell.GetSystemDirectoryW(&exe, 260);
+    if (n == 0 or n >= 260) return "Windows PowerShell could not be found. Nothing was run.";
+    const tail = "\\WindowsPowerShell\\v1.0\\powershell.exe";
+    for (tail, 0..) |ch, i| exe[n + i] = ch;
+    exe[n + tail.len] = 0;
+    const runas = [_:0]u16{ 'r', 'u', 'n', 'a', 's' };
+    const SW_SHOWNORMAL = 1;
+    const rc = @intFromPtr(win_shell.ShellExecuteW(null, &runas, @ptrCast(&exe), @ptrCast(&wargs), null, SW_SHOWNORMAL));
+    if (rc > 32) return null;
+    // 1223: the owner answered No at the administrator prompt.
+    if (win_shell.GetLastError() == 1223 or rc == 5) return "The administrator prompt was not accepted. Nothing was installed.";
+    return "The administrator PowerShell window could not be opened. Nothing was installed.";
+}
+
 pub const Poller = struct {
     io: Io,
     gpa: std.mem.Allocator,
@@ -187,6 +221,8 @@ pub const Poller = struct {
                 .garrett_setting => self.doGarrettSetting(c.idStr(), c.textStr()),
                 .garrett_new_chat => self.doGarrettNewChat(),
                 .garrett_billing => self.doGarrettBilling(c.idStr(), c.textStr()),
+                .garrett_sentinel => self.refreshSentinel(),
+                .garrett_sentinel_install => self.doSentinelInstall(c.idStr()),
                 .garrett_remove => self.doGarrett(null),
                 // a "live ↗" on a Cloudflare deploy chip: the URL rides Command.text, the browser opens it
                 .open_url => if (std.mem.startsWith(u8, c.textStr(), "https://")) self.openUrl(c.textStr()),
@@ -1942,6 +1978,9 @@ pub const Poller = struct {
             self.store.lock();
             defer self.store.unlock();
             self.store.garrett_acct = .{};
+            self.store.garrett_sentinel = .{};
+            self.store.sentinel_run.wipe();
+            self.store.sentinel_run = .{};
             return;
         }
         var tbuf: [128]u8 = undefined;
@@ -1961,6 +2000,75 @@ pub const Poller = struct {
         self.store.unlock();
         defer self.store.lock();
         self.readSwitches(null);
+        self.refreshSentinel();
+    }
+
+    /// Sentinel for the signed-in account: read with the account's switches, on Refresh, and after an install.
+    fn refreshSentinel(self: *Poller) void {
+        var tbuf: [128]u8 = undefined;
+        const tok = self.tokenSnap(&tbuf);
+        const resp = netcli.garrettSentinel(self.io, self.gpa, self.port(), tok) orelse return;
+        defer if (resp.body.len > 0) self.gpa.free(resp.body);
+        if (resp.status != 200) return;
+        const got = garrett_account.Sentinel.parse(self.gpa, resp.body);
+        if (!got.read) return;
+        self.store.lock();
+        defer self.store.unlock();
+        // A read that failed keeps the last good answer, as the account does.
+        if (got.known or !self.store.garrett_sentinel.known) self.store.garrett_sentinel = got;
+    }
+
+    fn sentinelOutcome(self: *Poller, state: garrett_account.SentinelRun.State, left_s: i64, notice: []const u8, err: []const u8, unix: []const u8) void {
+        self.store.lock();
+        defer self.store.unlock();
+        const r = &self.store.sentinel_run;
+        r.wipe();
+        r.state = state;
+        r.gen +%= 1;
+        r.left_s = left_s;
+        r.notice.set(notice);
+        r.err.set(err);
+        r.unix.set(unix);
+    }
+
+    /// "Protect this computer": the owner ticked the consent and chose `mode`. The local server asks the
+    /// service for a one-hour install command and checks it. On Windows it is run in an elevated PowerShell
+    /// (the owner answers the administrator prompt and sees the result in that window); elsewhere it is kept
+    /// for the owner to copy into a terminal, where the installer asks for the administrator password.
+    fn doSentinelInstall(self: *Poller, mode: []const u8) void {
+        {
+            self.store.lock();
+            defer self.store.unlock();
+            self.store.sentinel_run.wipe();
+            self.store.sentinel_run.state = .busy;
+        }
+        var bb: [64]u8 = undefined;
+        const body = std.fmt.bufPrint(&bb, "{{\"mode\":\"{s}\",\"consent\":true}}", .{mode}) catch return self.sentinelOutcome(.failed, 0, "", "The install command could not be requested.", "");
+        var tbuf: [128]u8 = undefined;
+        const tok = self.tokenSnap(&tbuf);
+        const resp = netcli.garrettSentinelInstall(self.io, self.gpa, self.port(), tok, body) orelse
+            return self.sentinelOutcome(.failed, 0, "", "The local server is not answering yet. Try again in a moment.", "");
+        defer if (resp.body.len > 0) {
+            std.crypto.secureZero(u8, resp.body); // it carries the install key
+            self.gpa.free(resp.body);
+        };
+        const parsed = std.json.parseFromSlice(garrett_account.SentinelInstall, self.gpa, resp.body, .{ .ignore_unknown_fields = true }) catch
+            return self.sentinelOutcome(.failed, 0, "", "The install command could not be read.", "");
+        defer parsed.deinit();
+        const got = parsed.value;
+        if (resp.status != 200 or !got.ok) {
+            var eb: [320]u8 = undefined;
+            const why = if (got.err.len > 0) got.err else valueForKey(resp.body, "error", &eb);
+            return self.sentinelOutcome(.failed, 0, "", if (why.len > 0) why else "The install command could not be created.", "");
+        }
+        const left = @max(0, got.expires_at - Io.Timestamp.now(self.io, .real).toSeconds());
+        if (builtin.os.tag == .windows) {
+            const why = runElevated(got.windows);
+            self.sentinelOutcome(if (why == null) .started else .failed, left, got.notice, why orelse "", "");
+        } else if (got.unix.len == 0 or got.unix.len > 1024) {
+            self.sentinelOutcome(.failed, 0, "", "The install command could not be read.", "");
+        } else self.sentinelOutcome(.paste, left, got.notice, "", got.unix);
+        self.refreshSentinel();
     }
 
     /// Read the account's setup switches, or send one change and read what the service kept.

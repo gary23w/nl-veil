@@ -314,8 +314,31 @@ const Followed = union(enum) {
 /// Follow the turn garrett_chat_send took (`first`, its receipt) until it settles, polling garrett_chat_get with
 /// `poll` every `poll_ms`. Before each wait it looks for the user's Stop in `ctrl_path` past `ctrl_at`, and on
 /// one cancels the turn on the service.
-fn follow(c: garrett.Ctx, a: std.mem.Allocator, first: std.json.Value, poll: []const u8, ctrl_path: []const u8, ctrl_at: u64, poll_ms: u64) Followed {
+/// Where a followed turn's progress is shown: the conversation whose events.jsonl the desk reads.
+const Report = struct { app: *App, uid: u64, conv: []const u8 };
+
+/// What a pending turn is doing, in one line for the desk, from the `progress` the service sends with a queued
+/// or running receipt: how many of the account's earlier turns it waits behind (the service runs one at a
+/// time), else the tool it called last. Null when the receipt says neither.
+fn progressLine(receipt: std.json.Value, buf: []u8) ?[]const u8 {
+    if (receipt != .object) return null;
+    const progress = receipt.object.get("progress") orelse return null;
+    const ahead = intOf(progress, "queue_ahead");
+    if (ahead > 0) return std.fmt.bufPrint(buf, "Waiting for {d} earlier chat{s} on your account to finish", .{ ahead, if (ahead == 1) "" else "s" }) catch null;
+    const calls = arrayOf(progress, "tool_calls") orelse return null;
+    if (calls.len == 0) return null;
+    const last = calls[calls.len - 1];
+    const name = strOf(last, "name");
+    if (name.len == 0 or name.len > 64) return null;
+    for (name) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '_' and ch != '-' and ch != '.') return null;
+    const in_hand = std.mem.eql(u8, strOf(last, "state"), "running");
+    return std.fmt.bufPrint(buf, "Step {d}: {s} {s}", .{ calls.len, if (in_hand) "running" else "finished", name }) catch null;
+}
+
+fn follow(c: garrett.Ctx, a: std.mem.Allocator, first: std.json.Value, poll: []const u8, ctrl_path: []const u8, ctrl_at: u64, poll_ms: u64, report: ?Report) Followed {
     var receipt = first;
+    var shown_buf: [160]u8 = undefined;
+    var shown: []const u8 = "";
     var ctrl = ctrl_at;
     const began = nowS(c.io);
     var misses: usize = 0;
@@ -332,6 +355,17 @@ fn follow(c: garrett.Ctx, a: std.mem.Allocator, first: std.json.Value, poll: []c
         if (toolCall(c, a, "garrett_chat_get", poll)) |next| {
             receipt = next;
             misses = 0;
+            // Say what the turn is doing, once per change: waiting behind another chat, or the tool in hand.
+            if (report) |r| {
+                var line_buf: [160]u8 = undefined;
+                if (progressLine(receipt, &line_buf)) |line| {
+                    if (!std.mem.eql(u8, line, shown)) {
+                        event(r.app, r.uid, r.conv, "status", "text", line, "");
+                        @memcpy(shown_buf[0..line.len], line);
+                        shown = shown_buf[0..line.len];
+                    }
+                }
+            }
         } else {
             misses += 1;
             if (misses >= 15) return .lost;
@@ -404,7 +438,7 @@ fn sendTurn(app: *App, uid: u64, conv: []const u8, text: []const u8, ctrl_at: u6
     const sent = toolCall(c, a, "garrett_chat_send", args.items) orelse return REFUSED;
     const poll = std.fmt.allocPrint(a, "{{\"chat_id\":\"{s}\",\"request_id\":\"{s}\"}}", .{ chat, id }) catch return "out of memory";
     const ctrl_path = controlPath(a, app, uid, conv) orelse return "out of memory";
-    const receipt = switch (follow(c, a, sent, poll, ctrl_path, ctrl_at, POLL_MS)) {
+    const receipt = switch (follow(c, a, sent, poll, ctrl_path, ctrl_at, POLL_MS, .{ .app = app, .uid = uid, .conv = conv })) {
         .settled => |r| r,
         .waited_out => return "Agent Garrett is still working. The reply will appear here when the chat next syncs.",
         .lost => return "Lost contact with Agent Garrett. The reply will appear here when the chat next syncs.",
@@ -591,7 +625,7 @@ test "a Stop pressed during a cloud turn cancels it on the service; an older Sto
         try srv.startRouted(io, &routes, w("{}"));
         var ub: [64]u8 = undefined;
         const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
-        const got = follow(c, a, in_flight, poll, ctl, 0, 10);
+        const got = follow(c, a, in_flight, poll, ctl, 0, 10, null);
         srv.stop();
         try tt.expectEqual(true, got.stopped);
         try tt.expectEqual(@as(usize, 1), srv.call_count);
@@ -606,7 +640,7 @@ test "a Stop pressed during a cloud turn cancels it on the service; an older Sto
         try srv.startRouted(io, &routes, w("{}"));
         var ub: [64]u8 = undefined;
         const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
-        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10);
+        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10, null);
         srv.stop();
         try tt.expectEqualStrings("complete", strOf(got.settled, "state"));
         try tt.expectEqual(@as(u32, 0), srv.used[0]);
@@ -622,7 +656,7 @@ test "a Stop pressed during a cloud turn cancels it on the service; an older Sto
         try srv.startRouted(io, &routes, w("{}"));
         var ub: [64]u8 = undefined;
         const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
-        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10);
+        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10, null);
         srv.stop();
         try tt.expectEqual(false, got.stopped);
         try tt.expectEqual(@as(usize, 2), srv.call_count);
@@ -636,7 +670,7 @@ test "a Stop pressed during a cloud turn cancels it on the service; an older Sto
         try srv.startRouted(io, &routes, w("{}"));
         var ub: [64]u8 = undefined;
         const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
-        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10);
+        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10, null);
         srv.stop();
         try tt.expectEqual(true, got.stopped);
         try tt.expectEqual(@as(usize, 2), srv.call_count);
@@ -654,4 +688,24 @@ test "the reply is the assistant message of this request, not an older one" {
     try tt.expectEqualStrings("first", replyOf(messages, "r1"));
     try tt.expectEqualStrings("second", replyOf(messages, "missing"));
     try tt.expectEqualStrings("", replyOf(&.{}, "r1"));
+}
+
+test "a pending turn's progress reads as one line: the wait behind another chat, else the tool in hand" {
+    var arena = std.heap.ArenaAllocator.init(tt.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var buf: [160]u8 = undefined;
+    const parse = struct {
+        fn of(al: std.mem.Allocator, raw: []const u8) std.json.Value {
+            return std.json.parseFromSliceLeaky(std.json.Value, al, raw, .{}) catch unreachable;
+        }
+    }.of;
+    try tt.expect(progressLine(parse(a, "{\"state\":\"running\"}"), &buf) == null);
+    try tt.expect(progressLine(parse(a, "{\"progress\":{\"queue_ahead\":0,\"tool_calls\":[]}}"), &buf) == null);
+    try tt.expectEqualStrings("Waiting for 1 earlier chat on your account to finish", progressLine(parse(a, "{\"progress\":{\"queue_ahead\":1,\"tool_calls\":[]}}"), &buf).?);
+    try tt.expectEqualStrings("Waiting for 2 earlier chats on your account to finish", progressLine(parse(a, "{\"progress\":{\"queue_ahead\":2,\"tool_calls\":[{\"name\":\"fetch_url\",\"state\":\"running\"}]}}"), &buf).?);
+    try tt.expectEqualStrings("Step 2: running fetch_url", progressLine(parse(a, "{\"progress\":{\"queue_ahead\":0,\"tool_calls\":[{\"name\":\"github_osint\",\"state\":\"error\"},{\"name\":\"fetch_url\",\"state\":\"running\"}]}}"), &buf).?);
+    try tt.expectEqualStrings("Step 1: finished github_osint", progressLine(parse(a, "{\"progress\":{\"queue_ahead\":0,\"tool_calls\":[{\"name\":\"github_osint\",\"state\":\"complete\"}]}}"), &buf).?);
+    // A name that is not a plain tool name is never put on screen.
+    try tt.expect(progressLine(parse(a, "{\"progress\":{\"queue_ahead\":0,\"tool_calls\":[{\"name\":\"x\\ny\",\"state\":\"running\"}]}}"), &buf) == null);
 }

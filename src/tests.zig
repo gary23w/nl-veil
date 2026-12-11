@@ -19,6 +19,7 @@ test {
     _ = @import("config/cf_harness.zig"); // the web veil's harness: gated routes, the address rule, discovery and relay - via fakehttp
     _ = @import("config/garrett_oauth.zig"); // the Agent Garrett browser sign-in
     _ = @import("config/garrett_account.zig");
+    _ = @import("config/garrett_sentinel.zig"); // Sentinel: the status, the checked install answer, the two commands
     _ = @import("config/garrett_model.zig"); // the signed-in account, flattened for the desk
     _ = @import("config/garrett_chats.zig"); // the web app's chats, mirrored into the conversation list
     _ = @import("config/cf_garrett.zig"); // Agent Garrett's derived pair, read back from the state file

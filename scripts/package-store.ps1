@@ -75,7 +75,23 @@ if ($version -notmatch '^([1-9][0-9]*)\.([0-9]+)\.([0-9]+)$') {
 foreach ($part in $version.Split('.')) {
     if ([long]$part -gt 65535) { throw 'MSIX version fields must be at most 65535' }
 }
-$packageVersion = "$version.0"
+# The Store orders updates by the package version alone. packaging/windows/store-version.txt, when present,
+# sets that number apart from the app's own version; it may never be lower than the app's.
+$storeVersion = $version
+$storeVersionPath = Join-Path $RepoRoot 'packaging\windows\store-version.txt'
+if (Test-Path -LiteralPath $storeVersionPath) {
+    $storeVersion = (Get-Content -LiteralPath $storeVersionPath -Raw).Trim()
+    if ($storeVersion -notmatch '^([1-9][0-9]*)\.([0-9]+)\.([0-9]+)$') {
+        throw "store-version.txt must hold a three-part version: $storeVersion"
+    }
+    foreach ($part in $storeVersion.Split('.')) {
+        if ([long]$part -gt 65535) { throw 'MSIX version fields must be at most 65535' }
+    }
+    if ([version]$storeVersion -lt [version]$version) {
+        throw "store-version.txt ($storeVersion) is lower than the app version ($version)"
+    }
+}
+$packageVersion = "$storeVersion.0"
 if ($Development) {
     $identity = [pscustomobject]@{
         identityName = 'VeilDevelopment'
@@ -179,6 +195,7 @@ if (-not $StageOnly) {
 $report = [ordered]@{
     development = [bool]$Development
     version = $packageVersion
+    appVersion = $version
     identityName = $identity.identityName
     publisher = $identity.publisher
     stagedDirectory = $stage

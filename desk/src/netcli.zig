@@ -347,6 +347,18 @@ pub fn garrettBilling(io: Io, gpa: std.mem.Allocator, port: u16, token: []const 
     return httpReq(io, gpa, "POST", port, "/api/v1/garrett/billing", token, body, 70);
 }
 
+/// GET /api/v1/garrett/sentinel: Sentinel for the signed-in account.
+pub fn garrettSentinel(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
+    log.trace("netcli.garrettSentinel port={d}", .{port});
+    return httpReq(io, gpa, "GET", port, "/api/v1/garrett/sentinel", token, null, 70);
+}
+
+/// POST /api/v1/garrett/sentinel/install: a one-hour install command, with the owner's consent.
+pub fn garrettSentinelInstall(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body: []const u8) ?Resp {
+    log.trace("netcli.garrettSentinelInstall port={d}", .{port});
+    return httpReq(io, gpa, "POST", port, "/api/v1/garrett/sentinel/install", token, body, 70);
+}
+
 /// GET /api/v1/garrett/settings (body null) or POST it with one change: the account's setup switches.
 pub fn garrettSettings(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, change: ?[]const u8) ?Resp {
     log.trace("netcli.garrettSettings port={d} change={}", .{ port, change != null });

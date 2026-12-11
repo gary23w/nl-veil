@@ -1,22 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Agent Garrett browser link",
-  "version": "0.3.0",
-  "description": "Lets the Agent Garrett app on this computer, or its web chat when you allow it, drive one tab in this browser with your own logins.",
+  "version": "0.3.1",
+  "description": "Lets the Agent Garrett app on this computer drive one tab in this browser with your own logins.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["debugger", "storage", "alarms"],
-  "host_permissions": ["http://127.0.0.1/*"],
-  "content_scripts": [
-    {
-      "matches": ["https://veil.garrettstimpson.ca/chat/*", "https://gary23w.github.io/nl-veil/chat/*"],
-      "js": ["bridge.js"],
-      "run_at": "document_start"
-    }
+  "permissions": [
+    "debugger",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
   ],
   "background": {
     "service_worker": "background.js",

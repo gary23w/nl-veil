@@ -4,7 +4,7 @@ const ask = (msg) => chrome.runtime.sendMessage(msg);
 async function refresh() {
   const s = await ask({ type: "status" });
   const dot = document.querySelector(".dot");
-  const connected = !!s.token && !!s.port;
+  const connected = !!s.linked;
 
   dot.className = "dot " + (!connected ? "off" : s.paused ? "paused" : "on");
   $("label").textContent = !connected ? "not connected" : s.paused ? "paused" : `linked to port ${s.port}`;
@@ -13,7 +13,6 @@ async function refresh() {
     : "start Agent Garrett, then press Connect";
   $("pause").textContent = s.paused ? "Resume" : "Pause";
   if (s.port && !$("port").value) $("port").value = s.port;
-  $("web").checked = !!s.web_allowed;
 }
 
 $("connect").onclick = async () => {
@@ -32,12 +31,6 @@ $("pause").onclick = async () => {
 
 $("disconnect").onclick = async () => {
   await ask({ type: "disconnect" });
-  refresh();
-};
-
-// The web chat may drive Agent Garrett's tab only while this box is ticked.
-$("web").onchange = async () => {
-  await ask({ type: "web-allow", allowed: $("web").checked });
   refresh();
 };
 

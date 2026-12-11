@@ -247,8 +247,8 @@ pub fn standing(app: *App, uid: u64) Standing {
 pub fn refusal(s: Standing) ?[]const u8 {
     return switch (s) {
         .member => null,
-        .not_member => "Swarms and tater-tots are part of the top Agent Garrett membership. See plans in Settings.",
-        .signed_out => "Sign in to Agent Garrett to use swarms and tater-tots.",
+        .not_member => "Swarms are part of the top Agent Garrett membership. See plans in Settings.",
+        .signed_out => "Sign in to Agent Garrett to use swarms.",
         .unknown => "Your Agent Garrett plan could not be checked. Check your connection and try again.",
     };
 }
