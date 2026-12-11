@@ -1180,7 +1180,8 @@ pub const Chat = struct {
     sc_fails: u32 = 0, //        consecutive failed/unreachable event polls — bounds the retry so a down server can't
     //                           leave the UI busy forever (reset on any good poll)
     sc_cooldown_until: i64 = 0, // after a server turn falls back to local, skip the server for a bit (unix secs) so a
-    //                            down/misconfigured server doesn't pay the failed round-trip on EVERY send
+    //                            down/misconfigured server doesn't pay the failed round-trip on EVERY send. Nothing
+    //                            arms it on the Agent Garrett desk, which has no local engine to fall back to.
     mirror_live: bool = false, // the last mirrorServerConv saw "live":true — a turn is EXECUTING for that conv
     //                            right now (a scheduled run), so selecting it should ATTACH the live poller
     // METRICS for a SERVER turn: the local recordMetric fires only on the LOCAL turn-settle path, so with the brain
@@ -2068,7 +2069,17 @@ pub const Chat = struct {
             // 409 = THIS conversation already has a turn running that the desk lost sight of. The words go INTO
             // that turn (steerIntoLiveTurn); a true means the poller below watches it exactly as a turn this send
             // had fired — from0 was baselined before the POST, so only the live turn's new frames stream in.
-            if (!handled and resp.status == 409) handled = self.steerIntoLiveTurn(conv, text);
+            if (!handled and resp.status == 409) {
+                handled = self.steerIntoLiveTurn(conv, text);
+                // A turn that will not take the words: a web chat's reply, written on the service (which takes no
+                // steer), or one just after the user's Stop, still winding down. Say so and leave the message for
+                // a resend. It used to go to the local engine, which on this desk is Ollama on a port nothing
+                // listens on: "is Ollama running?", twice, then the auto-loop's drive step failed the same way.
+                if (!handled) {
+                    self.notSent(dd, "a reply is still running in this chat. Send it again when that reply ends.");
+                    return true;
+                }
+            }
         } else {
             log.warn("server chat: POST returned null — checking whether the turn completed anyway", .{});
             handled = self.serverTurnDone(conv, from0);
@@ -2100,16 +2111,25 @@ pub const Chat = struct {
             return true;
         }
 
-        // FALLBACK → local engine: clear the UX we set, arm a cooldown (don't re-pay the failed round-trip on
-        // every send while the backend is down/misconfigured), and return false so cmdSend runs the local path.
+        // NOT TAKEN: clear the UX we set and return false; cmdSend tells the user. There is no local engine to
+        // fall back to (the Agent Garrett desk runs every turn on the server), so no cooldown either: the next
+        // send asks the server again.
         self.setBusy(false);
         self.setStatus("");
-        // No cooldown when there is no engine of the desk's own to fall back TO (the server's "cloudflare"
-        // sentinel base — see baseIsServerSentinel): 45 s of sends routed straight into that dead end would be
-        // 45 s of lost messages. The next send asks the server again instead.
-        if (!baseIsServerSentinel(prov.base_url)) self.sc_cooldown_until = self.nowS() + SC_COOLDOWN_S;
-        log.info("server chat: unavailable — falling back to the local engine (cooldown {d}s)", .{if (baseIsServerSentinel(prov.base_url)) @as(i64, 0) else SC_COOLDOWN_S});
+        log.info("server chat: the server did not take the message — not sent (no local engine to fall back to)", .{});
         return false;
+    }
+
+    /// A send the server did not take, answered in the chat: why, once, and the auto-loop disarmed (no turn
+    /// started, so nothing is looping). The user's message stays in the transcript for a resend.
+    fn notSent(self: *Chat, dd: []const u8, why: []const u8) void {
+        var nb: [420]u8 = undefined;
+        self.appendMsg(dd, .veil, std.fmt.bufPrint(&nb, "(not sent: {s})", .{why}) catch "(not sent)");
+        self.store.pushNotif("Not sent", why, 2);
+        self.store.lock();
+        self.store.chat_loop = false;
+        self.store.chat_loop_afk = false;
+        self.store.unlock();
     }
 
     /// A 409 on send means THIS conversation already has a turn running (service.zig: conv_busy; the slot limits
@@ -3424,9 +3444,7 @@ pub const Chat = struct {
             self.store.chat_loop_afk = false;
             self.store.unlock();
         }
-        // A server turn that died mid-flight → cool the backend off so the user's next send goes to the local
-        // engine instead of stalling on the same broken server again.
-        self.sc_cooldown_until = self.nowS() + SC_COOLDOWN_S;
+        // No cooldown: it only routed the next 45 s of sends to the local engine, which this desk does not have.
     }
 
     /// Is there work in flight that a chat switch/new-chat would corrupt (a live model turn, a running cast, or an
@@ -4790,6 +4808,9 @@ pub const Chat = struct {
         var web_cb: [96]u8 = undefined;
         if (self.serverChatOn() or std.mem.startsWith(u8, self.convScope(&web_cb), "web-")) {
             if (self.routeToServerChat(dd, text, attach_path)) return;
+            // The server did not take it, and nothing here can answer instead: this desk has no model of its own.
+            self.notSent(dd, "the Agent Garrett server did not take the message. Try again in a moment.");
+            return;
         }
         // Past the server route → this message is served LOCALLY (server off, in cooldown, or a fallback). The local
         // engine has no image-input path in v1, so an attachment is dropped — tell the user rather than silently.
@@ -16720,4 +16741,146 @@ test "the family view guards sub-chat slots: a server member the conv mirror dro
     chat.cmdDeleteConv(dd, "c42__s1");
     try std.testing.expect(!store.familyHas("c42__s1"));
     try std.testing.expectEqual(@as(u32, 2), store.family_gen -% gen);
+}
+
+/// TEST ONLY. The app's server as the send path meets it, answered by request line: the send POST with `send`, the
+/// events size probe with an empty tail, a control POST with "no running turn will read this", anything else 404.
+const SendStandin = struct {
+    io: Io,
+    server: Io.net.Server,
+    port: u16,
+    send: []const u8,
+    closing: std.atomic.Value(bool),
+    sends: std.atomic.Value(u32),
+    controls: std.atomic.Value(u32),
+    thread: std.Thread,
+
+    fn http(comptime status: []const u8, comptime body: []const u8) []const u8 {
+        return std.fmt.comptimePrint("HTTP/1.1 {s}\r\nContent-Type: application/json\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n{s}", .{ status, body.len, body });
+    }
+
+    fn start(sv: *SendStandin, io: Io, send: []const u8) !void {
+        const addr = Io.net.IpAddress{ .ip4 = .loopback(0) };
+        sv.server = Io.net.IpAddress.listen(&addr, io, .{ .mode = .stream, .protocol = .tcp }) catch return error.SkipZigTest;
+        sv.io = io;
+        sv.port = sv.server.socket.address.getPort();
+        sv.send = send;
+        sv.closing = .init(false);
+        sv.sends = .init(0);
+        sv.controls = .init(0);
+        sv.thread = std.Thread.spawn(.{}, serve, .{sv}) catch |e| {
+            sv.server.deinit(io);
+            return e;
+        };
+    }
+
+    fn serve(sv: *SendStandin) void {
+        while (true) {
+            const conn = sv.server.accept(sv.io) catch return;
+            defer conn.close(sv.io);
+            if (sv.closing.load(.acquire)) return; // stop()'s wake-up dial
+            var rbuf: [4 << 10]u8 = undefined;
+            var rd = conn.reader(sv.io, &rbuf);
+            var first: [256]u8 = undefined;
+            var first_len: usize = 0;
+            var clen: usize = 0;
+            while (true) {
+                const line = (rd.interface.takeDelimiter('\n') catch break) orelse break;
+                if (first_len == 0) {
+                    first_len = @min(line.len, first.len);
+                    @memcpy(first[0..first_len], line[0..first_len]);
+                }
+                if (std.ascii.startsWithIgnoreCase(line, "content-length:"))
+                    clen = std.fmt.parseInt(usize, std.mem.trim(u8, line["content-length:".len..], " \t\r"), 10) catch 0;
+                if (std.mem.trimEnd(u8, line, "\r").len == 0) break;
+            }
+            if (clen > 0) {
+                var body: [8 << 10]u8 = undefined;
+                rd.interface.readSliceAll(body[0..@min(clen, body.len)]) catch {};
+            }
+            const req = first[0..first_len];
+            const post = std.mem.startsWith(u8, req, "POST ");
+            const reply = if (post and std.mem.indexOf(u8, req, "/messages") != null) blk: {
+                _ = sv.sends.fetchAdd(1, .release);
+                break :blk sv.send;
+            } else if (post and std.mem.indexOf(u8, req, "/control") != null) blk: {
+                _ = sv.controls.fetchAdd(1, .release);
+                break :blk http("200 OK", "{\"ok\":true,\"live\":false}");
+            } else if (std.mem.startsWith(u8, req, "GET ") and std.mem.indexOf(u8, req, "/events") != null)
+                http("200 OK", "{\"ok\":true,\"len\":0}")
+            else
+                http("404 Not Found", "{\"ok\":false,\"err\":\"not found\"}");
+            var wbuf: [8 << 10]u8 = undefined;
+            var wr = conn.writer(sv.io, &wbuf);
+            wr.interface.writeAll(reply) catch {};
+            wr.interface.flush() catch {};
+        }
+    }
+
+    fn stop(sv: *SendStandin) void {
+        sv.closing.store(true, .release);
+        const addr = Io.net.IpAddress{ .ip4 = .loopback(sv.port) };
+        if (Io.net.IpAddress.connect(&addr, sv.io, .{ .mode = .stream })) |c| c.close(sv.io) else |_| {}
+        sv.thread.join();
+        sv.server.deinit(sv.io);
+    }
+};
+
+test "a send the server does not take is answered in the chat, never by a local engine: a 409 no turn will read, and a refusal" {
+    const gpa = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{ .environ = llm.osEnviron() });
+    defer threaded.deinit();
+    const io = threaded.io();
+    const dd = "zig-not-sent-tmp";
+    Io.Dir.cwd().deleteTree(io, dd) catch {};
+    _ = Io.Dir.cwd().createDirPathStatus(io, dd ++ "/.veil-desk/chats", .default_dir) catch {};
+    defer Io.Dir.cwd().deleteTree(io, dd) catch {};
+    const cases = [_]struct { send: []const u8, says: []const u8, steers: u32 }{
+        // a reply still running here (a web chat's, on the service) that takes no steer
+        .{ .send = SendStandin.http("409 Conflict", "{\"ok\":false,\"err\":\"a turn is already running for this conversation\"}"), .says = "(not sent: a reply is still running in this chat.", .steers = 1 },
+        // the server refused it outright
+        .{ .send = SendStandin.http("503 Service Unavailable", "{\"ok\":false,\"err\":\"down\"}"), .says = "(not sent: the Agent Garrett server did not take the message.", .steers = 0 },
+    };
+    for (cases) |cs| {
+        var sv: SendStandin = undefined;
+        try sv.start(io, cs.send);
+        var stopped = false;
+        defer if (!stopped) sv.stop();
+        var store = gpa.create(Store) catch unreachable;
+        defer gpa.destroy(store);
+        store.* = .{};
+        @memcpy(store.settings.data_dir[0..dd.len], dd);
+        store.settings.data_dir_len = dd.len;
+        store.settings.port = sv.port;
+        store.settings.narrator = false;
+        // the engine the old fallback ran: a dead endpoint, so a local turn would start and go nowhere
+        const base = "http://127.0.0.1:1/v1";
+        @memcpy(store.settings.chat_base[0..base.len], base);
+        store.settings.chat_base_len = base.len;
+        try std.testing.expect(store.settings.server_chat); // the default: the server is the brain
+        var chat = gpa.create(Chat) catch unreachable;
+        defer gpa.destroy(chat);
+        chat.* = .{ .io = io, .gpa = gpa, .store = store };
+
+        chat.cmdSend(dd, "?");
+        const went_local = chat.turn != .idle;
+        if (went_local) {
+            llm.abort(&chat.stream, io);
+            chat.stream.deinit(gpa);
+            chat.turn = .idle;
+        }
+        sv.stop();
+        stopped = true;
+        try std.testing.expect(!went_local);
+        try std.testing.expect(!chat.sc_active);
+        try std.testing.expectEqual(@as(i64, 0), chat.sc_cooldown_until);
+        try std.testing.expectEqual(@as(u32, 1), sv.sends.load(.acquire));
+        try std.testing.expectEqual(cs.steers, sv.controls.load(.acquire));
+        store.lock();
+        defer store.unlock();
+        try std.testing.expect(!store.chat_loop and !store.chat_loop_afk);
+        try std.testing.expect(store.msg_count >= 2); // the user's message stays, with the answer after it
+        try std.testing.expectEqualStrings("?", store.msgs[store.msg_count - 2].textStr());
+        try std.testing.expect(std.mem.startsWith(u8, store.msgs[store.msg_count - 1].textStr(), cs.says));
+    }
 }

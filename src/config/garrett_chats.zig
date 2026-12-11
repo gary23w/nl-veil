@@ -196,6 +196,12 @@ fn mirror(app: *App, uid: u64, a: std.mem.Allocator, id: []const u8, messages: [
 // app would. The reply is read back (garrett_chat_get) and lands in the conversation through the same mirror,
 // so the web app and this computer show one history. The desk follows the turn on the conversation's
 // events.jsonl, with the frames a local turn writes.
+//
+// STOP. The desk and the CLI stop a turn by writing `{"op":"stop"}` to the conversation's control.jsonl
+// (POST .../control), as they do for a local turn. A cloud turn reads that file between polls and, on a stop,
+// cancels the turn on the service (garrett_chat_stop), which also stops a reply mid-way. Until it did, a
+// Stop here ended nothing: the service kept writing, and this conversation stayed busy (409) for up to
+// WAIT_MAX_S. A steer is passed over: the service has no way to add words to a reply it is writing.
 
 const POLL_MS: u64 = 2000; // the service's own poll_after_ms
 const WAIT_MAX_S: i64 = 900;
@@ -227,17 +233,19 @@ fn uuid(io: std.Io, out: *[36]u8) void {
     }
 }
 
-const Send = struct { app: *App, uid: u64, conv: [64]u8, conv_len: usize, text: []u8 };
+const Send = struct { app: *App, uid: u64, conv: [64]u8, conv_len: usize, text: []u8, ctrl_at: u64 };
 
 /// Run `text` as the next prompt of the web chat `conv`, in the background. The caller holds the
 /// conversation's turn slot; this releases it and then writes the turn's `done`.
 pub fn spawnSend(app: *App, uid: u64, conv: []const u8, text: []const u8) void {
+    // Measured here, before the caller answers 202: any Stop pressed after that lands past this offset.
+    const ctrl_at = controlSize(app, uid, conv);
     const job = app.gpa.create(Send) catch return finish(app, uid, conv, "out of memory");
     const copy = app.gpa.dupe(u8, text) catch {
         app.gpa.destroy(job);
         return finish(app, uid, conv, "out of memory");
     };
-    job.* = .{ .app = app, .uid = uid, .conv = undefined, .conv_len = @min(conv.len, 64), .text = copy };
+    job.* = .{ .app = app, .uid = uid, .conv = undefined, .conv_len = @min(conv.len, 64), .text = copy, .ctrl_at = ctrl_at };
     @memcpy(job.conv[0..job.conv_len], conv[0..job.conv_len]);
     if (vthread.spawn("garrett-send", sendThread, .{job})) |th| th.detach() else |_| {
         app.gpa.free(copy);
@@ -253,11 +261,91 @@ fn sendThread(job: *Send) void {
     const conv = cb[0..job.conv_len];
     @memcpy(conv, job.conv[0..job.conv_len]);
     const text = job.text;
+    const ctrl_at = job.ctrl_at;
     app.gpa.destroy(job);
     defer app.gpa.free(text);
     var arena = std.heap.ArenaAllocator.init(app.gpa);
     defer arena.deinit();
-    finish(app, uid, conv, sendTurn(app, uid, conv, text, arena.allocator()));
+    finish(app, uid, conv, sendTurn(app, uid, conv, text, ctrl_at, arena.allocator()));
+}
+
+/// The conversation's control.jsonl, where POST .../control writes the user's Stop.
+fn controlPath(a: std.mem.Allocator, app: *App, uid: u64, conv: []const u8) ?[]u8 {
+    return std.fmt.allocPrint(a, "{s}/u{d}/_chat/convs/{s}/control.jsonl", .{ app.data, uid, conv }) catch null;
+}
+
+/// How long that file is now; 0 when there is none yet.
+fn controlSize(app: *App, uid: u64, conv: []const u8) u64 {
+    const path = controlPath(app.gpa, app, uid, conv) orelse return 0;
+    defer app.gpa.free(path);
+    const st = std.Io.Dir.cwd().statFile(app.io, path, .{}) catch return 0;
+    return st.size;
+}
+
+/// Was Stop pressed since `cursor.*`? Reads only the control lines written after it and moves the cursor past
+/// every whole line read, so each poll reads only what is new (a line still being written waits for the next
+/// one). Any read error answers no: a hiccup on this file never ends a turn.
+fn stopSince(io: std.Io, gpa: std.mem.Allocator, path: []const u8, cursor: *u64) bool {
+    const f = std.Io.Dir.cwd().openFile(io, path, .{}) catch return false;
+    defer f.close(io);
+    const size = f.length(io) catch return false;
+    if (size <= cursor.*) return false;
+    const buf = gpa.alloc(u8, @intCast(@min(size - cursor.*, 64 << 10))) catch return false;
+    defer gpa.free(buf);
+    const n = f.readPositionalAll(io, buf, cursor.*) catch return false;
+    const whole = if (std.mem.lastIndexOfScalar(u8, buf[0..n], '\n')) |nl| nl + 1 else 0;
+    cursor.* += whole;
+    return std.mem.indexOf(u8, buf[0..whole], "\"op\":\"stop\"") != null;
+}
+
+/// How following a turn on the service ended.
+const Followed = union(enum) {
+    /// The service is done with it: its last receipt (complete, error or cancelled).
+    settled: std.json.Value,
+    /// The user pressed Stop. True when the service took the cancel (garrett_chat_stop answered, at the first
+    /// try or the one retry).
+    stopped: bool,
+    /// Still queued or running after WAIT_MAX_S.
+    waited_out,
+    /// garrett_chat_get failed 15 times in a row.
+    lost,
+};
+
+/// Follow the turn garrett_chat_send took (`first`, its receipt) until it settles, polling garrett_chat_get with
+/// `poll` every `poll_ms`. Before each wait it looks for the user's Stop in `ctrl_path` past `ctrl_at`, and on
+/// one cancels the turn on the service.
+fn follow(c: garrett.Ctx, a: std.mem.Allocator, first: std.json.Value, poll: []const u8, ctrl_path: []const u8, ctrl_at: u64, poll_ms: u64) Followed {
+    var receipt = first;
+    var ctrl = ctrl_at;
+    const began = nowS(c.io);
+    var misses: usize = 0;
+    while (true) {
+        const state = strOf(receipt, "state");
+        if (!std.mem.eql(u8, state, "queued") and !std.mem.eql(u8, state, "running")) return .{ .settled = receipt };
+        if (stopSince(c.io, c.gpa, ctrl_path, &ctrl)) {
+            // A cancel that went unconfirmed is tried once more; after that the turn is handed back either way.
+            const cancelled = toolCall(c, a, "garrett_chat_stop", poll) != null or toolCall(c, a, "garrett_chat_stop", poll) != null;
+            return .{ .stopped = cancelled };
+        }
+        if (nowS(c.io) - began > WAIT_MAX_S) return .waited_out;
+        chat_engine.sleepMsRaw(c.io, poll_ms);
+        if (toolCall(c, a, "garrett_chat_get", poll)) |next| {
+            receipt = next;
+            misses = 0;
+        } else {
+            misses += 1;
+            if (misses >= 15) return .lost;
+        }
+    }
+}
+
+/// Bring the chat's whole history down into the conversation (the mirror) and hand it back.
+fn land(app: *App, uid: u64, c: garrett.Ctx, a: std.mem.Allocator, chat: []const u8) []const std.json.Value {
+    const history_args = std.fmt.allocPrint(a, "{{\"chat_id\":\"{s}\"}}", .{chat}) catch return &.{};
+    const history = toolCall(c, a, "garrett_chat_get", history_args);
+    const messages: []const std.json.Value = if (history) |h| arrayOf(h, "messages") orelse &.{} else &.{};
+    mirror(app, uid, a, chat, messages);
+    return messages;
 }
 
 fn event(app: *App, uid: u64, conv: []const u8, kind: []const u8, field: []const u8, value: []const u8, role: []const u8) void {
@@ -296,9 +384,11 @@ fn replyOf(messages: []const std.json.Value, request: []const u8) []const u8 {
 }
 
 const REFUSED = "Agent Garrett did not take the message. Check your plan and credits in Settings, then try again.";
+const STOP_UNCONFIRMED = "Stopped here, but Agent Garrett did not confirm the stop. If it finishes the reply, the reply will appear here when the chat next syncs.";
 
-/// The turn itself. Null when the reply landed; otherwise what to tell the user.
-fn sendTurn(app: *App, uid: u64, conv: []const u8, text: []const u8, a: std.mem.Allocator) ?[]const u8 {
+/// The turn itself. Null when the reply landed, or when the user stopped it and the service took the cancel;
+/// otherwise what to tell the user. `ctrl_at`: where this turn starts reading control.jsonl for a Stop.
+fn sendTurn(app: *App, uid: u64, conv: []const u8, text: []const u8, ctrl_at: u64, a: std.mem.Allocator) ?[]const u8 {
     const chat = webChat(conv) orelse return "this is not a web chat";
     event(app, uid, conv, "message", "content", text, "user");
     if (text.len > MESSAGE_MAX) return "A message to a web chat can be up to 4,000 characters.";
@@ -311,27 +401,23 @@ fn sendTurn(app: *App, uid: u64, conv: []const u8, text: []const u8, a: std.mem.
     http.jstr(a, &args, text) catch return "out of memory";
     args.append(a, '}') catch return "out of memory";
     event(app, uid, conv, "status", "text", "Agent Garrett is working on it", "");
-    var receipt = toolCall(c, a, "garrett_chat_send", args.items) orelse return REFUSED;
+    const sent = toolCall(c, a, "garrett_chat_send", args.items) orelse return REFUSED;
     const poll = std.fmt.allocPrint(a, "{{\"chat_id\":\"{s}\",\"request_id\":\"{s}\"}}", .{ chat, id }) catch return "out of memory";
-    const began = nowS(app.io);
-    var misses: usize = 0;
-    while (true) {
-        const state = strOf(receipt, "state");
-        if (!std.mem.eql(u8, state, "queued") and !std.mem.eql(u8, state, "running")) break;
-        if (nowS(app.io) - began > WAIT_MAX_S) return "Agent Garrett is still working. The reply will appear here when the chat next syncs.";
-        chat_engine.sleepMsRaw(app.io, POLL_MS);
-        if (toolCall(c, a, "garrett_chat_get", poll)) |next| {
-            receipt = next;
-            misses = 0;
-        } else {
-            misses += 1;
-            if (misses >= 15) return "Lost contact with Agent Garrett. The reply will appear here when the chat next syncs.";
-        }
-    }
-    const history_args = std.fmt.allocPrint(a, "{{\"chat_id\":\"{s}\"}}", .{chat}) catch return "out of memory";
-    const history = toolCall(c, a, "garrett_chat_get", history_args);
-    const messages: []const std.json.Value = if (history) |h| arrayOf(h, "messages") orelse &.{} else &.{};
-    mirror(app, uid, a, chat, messages);
+    const ctrl_path = controlPath(a, app, uid, conv) orelse return "out of memory";
+    const receipt = switch (follow(c, a, sent, poll, ctrl_path, ctrl_at, POLL_MS)) {
+        .settled => |r| r,
+        .waited_out => return "Agent Garrett is still working. The reply will appear here when the chat next syncs.",
+        .lost => return "Lost contact with Agent Garrett. The reply will appear here when the chat next syncs.",
+        .stopped => |confirmed| {
+            _ = land(app, uid, c, a, chat); // the prompt is kept here too, as the web app keeps it
+            if (confirmed) return null; // the desk has already shown "(stopped)"
+            // Unconfirmed even after follow()'s retry: hand the conversation back anyway. The service may still
+            // be writing that reply, and since it runs an account's turns one at a time, the next message may
+            // wait behind it there.
+            return STOP_UNCONFIRMED;
+        },
+    };
+    const messages = land(app, uid, c, a, chat);
     if (!std.mem.eql(u8, strOf(receipt, "state"), "complete")) {
         const why = strOf(receipt, "error");
         return if (why.len > 0) (a.dupe(u8, why) catch REFUSED) else "Agent Garrett stopped before it replied.";
@@ -443,6 +529,118 @@ test "a request id is a version-4 UUID the service's chat-id rule also admits" {
     try tt.expectEqual(@as(u8, '4'), a[14]);
     try tt.expect(a[19] == '8' or a[19] == '9' or a[19] == 'a' or a[19] == 'b');
     try tt.expect(!std.mem.eql(u8, &a, &b));
+}
+
+test "a Stop counts only past the cursor, and a line still being written waits" {
+    const gpa = tt.allocator;
+    const io = tt.io;
+    const dir = "zig-garrett-chats-ctl-tmp";
+    _ = std.Io.Dir.cwd().createDirPathStatus(io, dir, .default_dir) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, dir) catch {};
+    const path = dir ++ "/control.jsonl";
+    var at: u64 = 0;
+    try tt.expect(!stopSince(io, gpa, path, &at)); // no file yet
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = "{\"op\":\"stop\"}\n" });
+    at = 14; // that Stop was written before this turn began
+    try tt.expect(!stopSince(io, gpa, path, &at));
+    try http.appendFile(io, gpa, path, "{\"op\":\"steer\",\"text\":\"??\"}\n");
+    try tt.expect(!stopSince(io, gpa, path, &at)); // a steer is passed over, and read past
+    try tt.expectEqual(@as(u64, 14 + 27), at);
+    try http.appendFile(io, gpa, path, "{\"op\":\"st");
+    try tt.expect(!stopSince(io, gpa, path, &at));
+    try tt.expectEqual(@as(u64, 14 + 27), at); // the half line is left for the next read
+    try http.appendFile(io, gpa, path, "op\"}\n");
+    try tt.expect(stopSince(io, gpa, path, &at));
+    try tt.expect(!stopSince(io, gpa, path, &at)); // and counted once
+}
+
+fn curlRuns(gpa: std.mem.Allocator, io: std.Io) bool {
+    const r = std.process.run(gpa, io, .{ .argv = &.{ "curl", "--version" }, .stdout_limit = .limited(16 << 10) }) catch return false;
+    gpa.free(r.stdout);
+    gpa.free(r.stderr);
+    return r.term == .exited and r.term.exited == 0;
+}
+
+test "a Stop pressed during a cloud turn cancels it on the service; an older Stop does not; a refused cancel is retried once, then said" {
+    const fakehttp = @import("../worker/fakehttp.zig");
+    const gpa = tt.allocator;
+    var threaded = std.Io.Threaded.init(gpa, .{ .environ = http.testEnviron() });
+    defer threaded.deinit();
+    const io = threaded.io();
+    if (!curlRuns(gpa, io)) return error.SkipZigTest;
+    const w = fakehttp.wire;
+    const scratch = "zig-garrett-chats-follow-tmp";
+    _ = std.Io.Dir.cwd().createDirPathStatus(io, scratch, .default_dir) catch {};
+    defer std.Io.Dir.cwd().deleteTree(io, scratch) catch {};
+    const ctl = scratch ++ "/control.jsonl";
+    const stop_line = "{\"op\":\"stop\"}\n";
+    const poll = "{\"chat_id\":\"01234567-89ab-cdef-0123-456789abcdef\",\"request_id\":\"24bfff52-3c18-4f3f-8670-04e65dd708e4\"}";
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const in_flight = try std.json.parseFromSliceLeaky(std.json.Value, a, "{\"id\":\"24bfff52-3c18-4f3f-8670-04e65dd708e4\",\"state\":\"running\"}", .{});
+    const is_stop = &[_][]const u8{"\"name\":\"garrett_chat_stop\""};
+    const is_get = &[_][]const u8{"\"name\":\"garrett_chat_get\""};
+
+    { // Stop pressed after the turn began: one call, the cancel, naming this turn
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = ctl, .data = stop_line });
+        const routes = [_]fakehttp.Route{
+            .{ .method = "POST", .path = "/mcp", .has = is_stop, .reply = w("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"structuredContent\":{\"id\":\"24bfff52-3c18-4f3f-8670-04e65dd708e4\",\"state\":\"cancelled\"},\"isError\":false}}") },
+        };
+        var srv: fakehttp.Server = undefined;
+        try srv.startRouted(io, &routes, w("{}"));
+        var ub: [64]u8 = undefined;
+        const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
+        const got = follow(c, a, in_flight, poll, ctl, 0, 10);
+        srv.stop();
+        try tt.expectEqual(true, got.stopped);
+        try tt.expectEqual(@as(usize, 1), srv.call_count);
+        try tt.expect(std.mem.indexOf(u8, srv.request(), "\"request_id\":\"24bfff52-3c18-4f3f-8670-04e65dd708e4\"") != null);
+    }
+    { // a Stop from before the turn began is not this turn's: it polls on to the reply, and cancels nothing
+        const routes = [_]fakehttp.Route{
+            .{ .method = "POST", .path = "/mcp", .has = is_stop, .reply = w("{}") },
+            .{ .method = "POST", .path = "/mcp", .has = is_get, .reply = w("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"structuredContent\":{\"id\":\"24bfff52-3c18-4f3f-8670-04e65dd708e4\",\"state\":\"complete\"},\"isError\":false}}") },
+        };
+        var srv: fakehttp.Server = undefined;
+        try srv.startRouted(io, &routes, w("{}"));
+        var ub: [64]u8 = undefined;
+        const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
+        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10);
+        srv.stop();
+        try tt.expectEqualStrings("complete", strOf(got.settled, "state"));
+        try tt.expectEqual(@as(u32, 0), srv.used[0]);
+        try tt.expectEqual(@as(u32, 1), srv.used[1]);
+    }
+    const refused = w("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"structuredContent\":{\"error\":\"Research work not found in this chat.\",\"status\":404},\"isError\":true}}");
+    { // the service refuses the cancel twice: tried once more, then the turn ends here, told it was not confirmed
+        try http.appendFile(io, gpa, ctl, stop_line);
+        const routes = [_]fakehttp.Route{
+            .{ .method = "POST", .path = "/mcp", .has = is_stop, .reply = refused },
+        };
+        var srv: fakehttp.Server = undefined;
+        try srv.startRouted(io, &routes, w("{}"));
+        var ub: [64]u8 = undefined;
+        const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
+        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10);
+        srv.stop();
+        try tt.expectEqual(false, got.stopped);
+        try tt.expectEqual(@as(usize, 2), srv.call_count);
+    }
+    { // the first cancel meets a blip and the retry is taken: a confirmed stop, in two calls
+        const routes = [_]fakehttp.Route{
+            .{ .method = "POST", .path = "/mcp", .has = is_stop, .reply = refused, .times = 1 },
+            .{ .method = "POST", .path = "/mcp", .has = is_stop, .reply = w("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"structuredContent\":{\"id\":\"24bfff52-3c18-4f3f-8670-04e65dd708e4\",\"state\":\"cancelled\"},\"isError\":false}}") },
+        };
+        var srv: fakehttp.Server = undefined;
+        try srv.startRouted(io, &routes, w("{}"));
+        var ub: [64]u8 = undefined;
+        const c: garrett.Ctx = .{ .gpa = gpa, .io = io, .scratch = scratch, .url = try std.fmt.bufPrint(&ub, "http://127.0.0.1:{d}/mcp", .{srv.port}), .token = "garrett-bearer-token-24chars" };
+        const got = follow(c, a, in_flight, poll, ctl, stop_line.len, 10);
+        srv.stop();
+        try tt.expectEqual(true, got.stopped);
+        try tt.expectEqual(@as(usize, 2), srv.call_count);
+    }
 }
 
 test "the reply is the assistant message of this request, not an older one" {
