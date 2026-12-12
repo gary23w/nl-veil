@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm, ubuntu-24.04, macos-15, macos-15-intel]
+        os: [windows-2025, windows-11-arm, ubuntu-22.04, ubuntu-22.04-arm, ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
     timeout-minutes: 12
     env:
       GARRETT_VERSION: v1.1.51
@@ -56,6 +56,17 @@ jobs:
           echo keep > "$dir/bin/other"
           sh scripts/install.sh
           test "$("$HOME/.local/bin/garrett" --build-version)" = '1.1.51'
+          test "$("$dir/start" --build-version)" = '1.1.51'
+          if [ "$(uname)" = Linux ]; then
+            case "$(uname -m):$(getconf GNU_LIBC_VERSION)" in
+              aarch64:*|x86_64:'glibc 2.35')
+                grep -qx agent-garrett-script-v1 "$dir/.agent-garrett-script"
+                test ! -e "$dir/veil-install.txt"
+                ;;
+              *) test -f "$dir/veil-install.txt" ;;
+            esac
+            python3 packaging/dist/smoke-managed.py "$HOME/.local/bin/garrett" 1.1.51
+          fi
           if [ "$(uname)" = Darwin ]; then
             app="$HOME/Applications/Agent Garrett.app/Contents/MacOS"
             echo standalone > "$app/AgentGarrett"
@@ -65,6 +76,7 @@ jobs:
           if [ "$(uname)" = Darwin ]; then grep -qx standalone "$app/AgentGarrett"; fi
           test ! -e "$dir/garrett"
           test ! -e "$dir/bin/neuron"
+          test ! -e "$dir/.agent-garrett-script"
           test ! -e "$HOME/.local/bin/garrett"
           grep -qx saved "$dir/data/state"
           grep -qx keep "$dir/bin/other"

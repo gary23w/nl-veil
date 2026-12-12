@@ -57,11 +57,12 @@ For Flatpak updates, open the [publisher’s Flatpak reference](https://gary23w.
 
 ### User install scripts
 
-If you installed with a script, use the revised [Windows script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1) or [macOS and Linux script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.sh). The [script checksums](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-installers-v1.1.51.txt) are separate. The Linux script requires x86-64 with glibc 2.39 or later. For ARM64 Linux, use a package from the table.
+If you installed with a script, use the revised [Windows script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1) or [macOS and Linux script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user-v2.sh). The [signed checksum list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt) includes both scripts. The Linux installer for 1.1.51 supports x86-64 and ARM64 with glibc 2.35 or newer. Update ARM64 and older Linux systems through the installer or a signed repository.
 
 ### Upgrading and verifying
 
 - Back up the existing profile before switching methods. Windows Store, Setup, Scoop and portable installations each keep separate local profiles. Use the original channel to update. Switching installers does not automatically transfer local history.
+- For an old nl-veil portable ZIP, follow the [profile migration instructions](https://github.com/gary23w/agent-garrett#moving-from-nl-veil) before removing the original folder.
 - Linux system packages, AppImage, the Mac app and Homebrew use `~/.local/share/garrett/data` by default. Close the previous copy before switching. Raw ZIP builds keep their profile next to the executable.
-- Compare your file with the [SHA-256 list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-2.txt). Check its [detached signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-2.txt.asc) with the Linux release key above. This list covers the installers, scripts and revised RPMs.
+- Compare your file with the [SHA-256 list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt). Check its [detached signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt.asc) with the Linux release key above. This list covers the installers, scripts and revised RPMs.
 - Choose the desktop downloads above for everyday use. Files beginning with `agent-garrett-update-` or `agent-garrett-server-` are separate components for the updater and server.

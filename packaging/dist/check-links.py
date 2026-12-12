@@ -23,8 +23,8 @@ for line in ((here / "checksums.txt").read_text() + (here / "script-checksums.tx
 
 verification = {
     "agent-garrett-linux.asc": "526d046a6a3aeaa0b941f50b76fa3112274544527edeb7a701f6b1054ad435c3",
-    "SHA256SUMS-packages-v1.1.51-2.txt": "5bbe091facb8e6d2ada0f026291e94ba02d2d0aaae7b7bcbf66efb64186e02af",
-    "SHA256SUMS-packages-v1.1.51-2.txt.asc": "4a2d3f16ccdf2765f9bc067870db37f40587efdbcb15f4a3a89eb37062f7fec1",
+    "SHA256SUMS-packages-v1.1.51-3.txt": "9f3a918b318f8b6821b81b0fc7debb4455c343beb456df59b4a599aaf25f3cb6",
+    "SHA256SUMS-packages-v1.1.51-3.txt.asc": "ff0b6dd6c55abd4910f6943d7894f826088ffbcf88e319b4413258b763d5d0bb",
 }
 for name, digest in verification.items():
     if assets.get(name) != "sha256:" + digest:
@@ -76,6 +76,6 @@ for link in links:
         raise ValueError(f"Insecure link {link}")
     elif "/releases/download/" in link:
         file = link.removeprefix(base)
-        if file not in assets or (file not in pinned and file not in verification and not file.startswith("SHA256SUMS-")):
+        if file not in assets or (file not in pinned and file not in verification):
             raise ValueError(f"Download not verified {link}")
 print(f"PASS {len(pinned)} release checksums, {len(verification)} verification files and {len(links)} links")

@@ -50,11 +50,19 @@ Windows users can get Garrett from the [Microsoft Store](https://apps.microsoft.
 
 Close the running app before updating and keep using the same installer. Back up your profile before changing channels. Windows Store, Setup, Scoop, portable ZIPs and Flatpak keep separate profiles. Linux packages outside Flatpak, the Mac app and Homebrew use `~/.local/share/garrett/data` by default.
 
+### Moving from nl-veil
+
+For a Microsoft Store install, update Garrett through the existing Store listing. The package retains the nl-veil identity and Windows profile location. Avoid uninstalling the old Store app first.
+
+For an unpacked nl-veil ZIP, quit all copies and back up the entire original folder. Its default profile is the `data` folder next to `veil` or `veil.exe`. The old source installer typically used `~/nl-veil/data` unless you selected a different location. Keep these files private. They may include sign-in details.
+
+To carry a portable profile forward on the same computer, extract Agent Garrett into a new, empty folder. Before opening it, copy the complete old `data` directory beside the new `garrett` or `garrett.exe`. If the destination already has a profile, keep the copies separate. Do not merge database files. Open the new copy and check the history and settings you need before retiring the old one. For an existing custom profile, you can also set `NEURON_LOOPS_DATA` to the absolute path of a private working copy before starting the app.
+
 ### User install scripts
 
-These scripts install the portable build in your user account. Windows supports x64 and ARM64. The Linux script is for x64 with glibc 2.39 or newer. For other systems, use the downloads above.
+These scripts install Agent Garrett in your user account. They support Windows x64 and ARM64, Intel and Apple silicon Macs, and Linux x86-64 and ARM64 with glibc 2.35 or newer.
 
-The [script checksums](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-installers-v1.1.51.txt) are available separately. Run the Windows installer in PowerShell.
+Check the [signed file list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt) and its [signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt.asc). Run the Windows installer in PowerShell.
 
 ```powershell
 irm https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1 | iex
@@ -63,12 +71,10 @@ irm https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-u
 Run the Mac or Linux installer in a terminal.
 
 ```sh
-curl -fsSL https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.sh | sh
+curl -fsSL https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user-v2.sh | GARRETT_VERSION=v1.1.51 sh
 ```
 
-The installer downloads the latest release for your computer, checks it against the release's checksum
-list, and installs it for your user account: an **Agent Garrett** entry in your apps and a `garrett`
-command. Run the same script with `GARRETT_UNINSTALL=1` set to remove it.
+The installer verifies the downloaded package, adds **Agent Garrett** to your applications and provides a `garrett` command. Run the same script with `GARRETT_UNINSTALL=1` set to remove it. For Linux ARM64 and x64 systems running glibc 2.35–2.38, use a current installer for each new release or the [signed repositories](https://github.com/gary23w/agent-garrett-linux#install) for package manager updates.
 
 You can also download a zip from the
 [latest release](https://github.com/gary23w/agent-garrett/releases/latest), unpack it, and run `garrett`.
