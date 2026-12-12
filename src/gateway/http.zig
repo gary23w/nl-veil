@@ -72,6 +72,10 @@ pub const App = struct {
     garrett_oauth_redirect: []const u8 = "http://127.0.0.1:8787/api/v1/oauth/garrett/callback",
     /// Where the signed-in tool calls go: the resource the tokens name, unless a test points it at a stand-in.
     garrett_mcp_url: []const u8 = "https://api.garrettstimpson.ca/desktop/mcp",
+    /// A plan whose limits this server's model requests ask to be answered under (NL_GARRETT_PLAN_PREVIEW: chat, agent,
+    /// security or max), so an operator's own runs meet a customer's caps. The service ignores it for anyone who is not
+    /// an operator (config/garrett_model.zig). Empty: none.
+    garrett_plan_preview: []const u8 = "",
     /// Swarms and tater-tots start only for an Agent Garrett membership (config/garrett_account.zig
     /// `standing`). The running server turns this on; an App built by a test leaves it off.
     membership_gate: bool = false,

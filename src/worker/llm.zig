@@ -1875,7 +1875,8 @@ const TIMEOUT_CEIL_S: u32 = 240;
 /// How long a STREAMED transfer may average under 1 byte/s before curl aborts it (curl --speed-time, as a
 /// literal because it only ever reaches an argv). Deliberately equal to the OLD hosted total cap: a stalled
 /// stream dies no later than it did before the cap was raised. Full rationale at the argv in streamAttempt.
-const STREAM_IDLE_ABORT_S = "90";
+/// pub: the Agent Garrett relay's own call to the service stops at the same silence (config/garrett_model.zig).
+pub const STREAM_IDLE_ABORT_S = "90";
 
 fn callTimeoutS(local: bool, budget_tokens: u32) u32 {
     const floor: u32 = if (local) TIMEOUT_FLOOR_LOCAL_S else TIMEOUT_FLOOR_HOSTED_S;
@@ -5255,7 +5256,8 @@ const winproc = if (builtin.os.tag == .windows) struct {
 /// did before rather than cut a live reply short. POSIX can only tell by reaping (waitpid WNOHANG), and then clears
 /// the Child the way Child.wait does, so the call's deferred Child.kill returns at once. Left set, kill() would
 /// signal a pid that is no longer a child: ESRCH, which std counts as a programmer bug and panics on in Debug.
-fn curlExited(io: std.Io, child: *std.process.Child, code: *?u32) bool {
+/// pub: the Agent Garrett relay watches its call to the service the same way (config/garrett_model.zig).
+pub fn curlExited(io: std.Io, child: *std.process.Child, code: *?u32) bool {
     const id = child.id orelse return true;
     if (builtin.os.tag == .windows) {
         var c: u32 = 0;

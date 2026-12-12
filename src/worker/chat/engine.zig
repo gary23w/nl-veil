@@ -20,6 +20,7 @@ const builtin = @import("builtin");
 const http = @import("../../gateway/http.zig");
 const tools = @import("../tools.zig");
 const cf_oauth = @import("../../config/cf_oauth.zig"); // per-turn Cloudflare credentials for the cf_ tool family
+const garrett_model = @import("../../config/garrett_model.zig"); // the Agent Garrett relay: its window and output cap
 const cftools = @import("../cftools.zig"); // and the belt entries those tools are advertised by
 const cf_garrett = @import("../../config/cf_garrett.zig"); // the user's own Agent Garrett: where it answers, the derived bearer
 const garrett = @import("../garrett.zig"); // and the two verbs that put it on a turn's belt
@@ -2347,6 +2348,9 @@ threadlocal var turn_ctrl_cursor: ?usize = null;
 /// The coding model's catalog window for the turn on this thread (see workingBudgetBytes); the within-turn
 /// compaction reads it from here because the pass runs on the turn's thread.
 threadlocal var turn_win_hint: ?usize = null;
+/// The most one request of the turn on this thread may write, when the serving side states it (the Agent Garrett
+/// relay: the account's plan cap, garrett_model.limitsFor); turnTokenBudget never asks for more.
+threadlocal var turn_out_cap: ?u32 = null;
 /// Whether the catalog marks the coding model as a reasoning model (see turnTokenBudget).
 threadlocal var turn_reasoning: bool = false;
 /// CLEF MODE for the turn on this thread: where its clef calls go, or null when the mode is off for the turn (not
@@ -2918,10 +2922,14 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
     defer turn_app = null;
     turn_uid = uid;
     defer turn_uid = 0;
-    // The coding model's real window when the Workers AI catalog states one - see workingBudgetBytes.
-    const win_hint: ?usize = if (cf_oauth.windowTokensFor(app, uid, trio.coding.model)) |w| @as(usize, w) else null;
+    // The coding model's real window when the Workers AI catalog states one - see workingBudgetBytes. Through the Agent
+    // Garrett relay the label names no model, so the service states the window, and the account's output cap with it.
+    const relay_limits: garrett_model.Limits = if (garrett_model.isRelay(trio.coding.base_url)) garrett_model.limitsFor(app, uid) else .{};
+    const win_hint: ?usize = if (relay_limits.context_window) |w| @as(usize, w) else if (cf_oauth.windowTokensFor(app, uid, trio.coding.model)) |w| @as(usize, w) else null;
     turn_win_hint = win_hint;
     defer turn_win_hint = null;
+    turn_out_cap = relay_limits.max_output_tokens;
+    defer turn_out_cap = null;
     // the catalog's word, or the client's own observation of reasoning in this model's replies
     turn_reasoning = (cf_oauth.reasoningFor(app, uid, trio.coding.model) orelse false) or llm.modelReasons(app.io, trio.coding.model);
     defer turn_reasoning = false;
@@ -2930,9 +2938,9 @@ pub fn runTurn(app: *App, uid: u64, conv: []const u8, trio: ModelTrio, user_text
     // of guessed at (a GLM conversation folded 6 KB at a time for a morning before this line existed).
     {
         var tb: [220]u8 = undefined;
-        // The SAME window the budget is sized from (windowOf): the catalog, then the id heuristic.
+        // The SAME window the budget is sized from (windowOf): the relay's service, the catalog, then the id heuristic.
         const wo = windowOf(trio.coding.base_url, trio.coding.model, win_hint);
-        const win_src: []const u8 = if (win_hint != null) "catalog" else "id heuristic";
+        const win_src: []const u8 = if (relay_limits.context_window != null) "service" else if (win_hint != null) "catalog" else "id heuristic";
         if (std.fmt.bufPrint(&tb, "context window {d} tokens ({s}); reasoning model: {s}; working span budget up to {d} KB", .{
             wo.tokens,
             win_src,
@@ -13803,16 +13811,23 @@ fn reasoningEffortEnv(environ: ?*const std.process.Environ.Map) llm.ReasoningEff
 /// deadline does not double with it. llm.callTimeoutS stops growing at its ceiling, which a wide window's base
 /// budget already reaches (see the note above envUsize), so there the extra room is spendable only by a model
 /// fast enough to reach it before the same 240 s deadline.
-fn turnTokenBudget(environ: *const std.process.Environ.Map, base_url: []const u8, model: []const u8, reasoning: bool) u32 {
+///
+/// THROUGH THE AGENT GARRETT RELAY the label names no model, so the service's word sizes it: `win_hint` is the window
+/// it states (windowOf's), and `out_cap` the most the account's plan lets one request write. Nothing above the cap is
+/// asked for: the service would cut there anyway, and a reply cut at the cap before it answered is continued without
+/// reasoning (the CUT path in the drive loop), which the cap must name to be met. Other models keep their id's window.
+fn turnTokenBudget(environ: *const std.process.Environ.Map, base_url: []const u8, model: []const u8, reasoning: bool, win_hint: ?usize, out_cap: ?u32) u32 {
     if (environ.get("NL_MAX_TOKENS")) |mts| {
         if (std.fmt.parseInt(u32, std.mem.trim(u8, mts, " \t\r\n"), 10)) |v| return std.math.clamp(v, 256, 32768) else |_| {}
     }
-    const local_base = std.mem.indexOf(u8, base_url, "127.0.0.1") != null or std.mem.indexOf(u8, base_url, "localhost") != null;
-    const ctx_eff: u32 = @min(modelcfg.senseModel(model, local_base).ctx_k * 1024, 32768);
+    const relay = garrett_model.isRelay(base_url);
+    const local_base = loopbackModel(base_url, win_hint);
+    const ctx_tokens: usize = if (relay and win_hint != null) win_hint.? else @as(usize, modelcfg.senseModel(model, local_base).ctx_k) * 1024;
+    const ctx_eff: u32 = @intCast(@min(ctx_tokens, 32768));
     const scale = std.math.clamp(@as(f32, @floatFromInt(ctx_eff)) / 32768.0, 0.25, 1.0);
     const base = @max(1024, @as(u32, @intFromFloat(8192.0 * scale)));
-    if (reasoning and !local_base) return @min(base * 2, 32768);
-    return base;
+    const budget = if (reasoning and !local_base) @min(base * 2, 32768) else base;
+    return if (out_cap) |cap| @min(budget, @max(cap, 1)) else budget;
 }
 
 // Bytes of WORKING SPAN a turn may accumulate before compaction must fold it, for a turn whose prompt is
@@ -13877,10 +13892,18 @@ const ContextPlan = struct {
 /// a small window caps it and a catalog window never promotes it: an 8B with a 128k window is still an 8B.
 const WindowOf = struct { tokens: usize, cap: cctx.Capacity };
 fn windowOf(base_url: []const u8, model: []const u8, hint: ?usize) WindowOf {
-    const local = std.mem.indexOf(u8, base_url, "127.0.0.1") != null or std.mem.indexOf(u8, base_url, "localhost") != null;
-    const sense = modelcfg.senseModel(model, local);
+    const sense = modelcfg.senseModel(model, loopbackModel(base_url, hint));
     const tokens: usize = hint orelse @as(usize, sense.ctx_k) * 1024;
     return .{ .tokens = tokens, .cap = @enumFromInt(@intFromEnum(sense.tier)) };
+}
+
+/// Whether a model at `base_url` is sized as one running on this computer (modelcfg.senseModel's local hint: a small
+/// model on consumer hardware). The Agent Garrett relay is a loopback address but a hosted model: once the service
+/// states its window (`hint`) it is sized as any hosted model is; without that word it keeps the loopback estimate,
+/// which never overstates the window.
+fn loopbackModel(base_url: []const u8, hint: ?usize) bool {
+    if (garrett_model.isRelay(base_url)) return hint == null;
+    return std.mem.indexOf(u8, base_url, "127.0.0.1") != null or std.mem.indexOf(u8, base_url, "localhost") != null;
 }
 
 /// The plan from plain numbers — the whole of the budget arithmetic, so it is tested with plain numbers.
@@ -13933,7 +13956,9 @@ fn planCore(win_tokens: usize, cap: cctx.Capacity, tools_bytes: usize, sum_win_t
 fn contextPlan(app: *App, uid: u64, trio: ModelTrio, tools_bytes: usize, win_hint: ?usize) ContextPlan {
     const think = trio.pick(.thinking);
     const c = windowOf(trio.coding.base_url, trio.coding.model, win_hint);
-    const s_hint: ?usize = if (cf_oauth.windowTokensFor(app, uid, think.model)) |w| @as(usize, w) else null;
+    const s_hint: ?usize = if (garrett_model.isRelay(think.base_url))
+        (if (garrett_model.limitsFor(app, uid).context_window) |w| @as(usize, w) else null)
+    else if (cf_oauth.windowTokensFor(app, uid, think.model)) |w| @as(usize, w) else null;
     const s = windowOf(think.base_url, think.model, s_hint);
     return planCore(c.tokens, c.cap, tools_bytes, s.tokens, s.cap);
 }
@@ -14340,7 +14365,7 @@ fn runInnerAgentic(
         var chat_cm = meterBegin(app.io);
         traceFrame(app, "worker.llm", "completeStream", "enter", null, null);
         announcePhase(app, "chat");
-        var step = llm.completeStream(gpa, app.io, run_root, "chat", base_url, key, model, req_items, tools_cur, turnTokenBudget(ctx.environ, base_url, model, turn_reasoning), 0.7, &sctx, streamOnDelta, streamShouldAbort);
+        var step = llm.completeStream(gpa, app.io, run_root, "chat", base_url, key, model, req_items, tools_cur, turnTokenBudget(ctx.environ, base_url, model, turn_reasoning, turn_win_hint, turn_out_cap), 0.7, &sctx, streamOnDelta, streamShouldAbort);
         if (walk) |w| w.tick(); // one inference, for the map's least-recently-used bookkeeping
         conv_buf.shrinkRetainingCapacity(pre_overlay_len); // the overlay was for that inference alone
         traceFrame(app, "worker.llm", "completeStream", "exit", step.ok, null);
@@ -18214,30 +18239,59 @@ test "the chat turn's output budget follows the model's window, not a constant" 
     // A big-window model must be able to emit a whole FILE in one call. The flat cap this replaced was 4096,
     // and every failure it caused was a turn that wanted more than that — so "more than the old constant" is
     // the property, stated against the window the catalog actually reports rather than a remembered number.
-    const wide = turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false);
+    const wide = turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false, null, null);
     try t.expect(modelcfg.senseModel("deepseek-v4-pro", false).ctx_k * 1024 >= 32768);
     try t.expect(wide > 4096);
     // A reasoning model gets twice the cap, never past the ceiling; a local one is left alone.
-    try t.expectEqual(2 * wide, turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", true));
-    try t.expect(turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", true) <= 32768);
+    try t.expectEqual(2 * wide, turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", true, null, null));
+    try t.expect(turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", true, null, null) <= 32768);
 
     // Proportional, not uniform: a model that cannot hold a big window is not asked to fill one. Derive the
     // expectation from the same catalog reading the function uses, so a catalog change moves both together.
     const small_id = "llama3.1:8b";
     const small_ctx = modelcfg.senseModel(small_id, true).ctx_k * 1024;
-    const narrow = turnTokenBudget(&env, LOCALHOST, small_id, false);
+    const narrow = turnTokenBudget(&env, LOCALHOST, small_id, false, null, null);
     if (small_ctx < 32768) try t.expect(narrow < wide);
     try t.expect(narrow >= 1024); // ...but never below the floor: even a small model must finish a tool call
 
     // NL_MAX_TOKENS is the one override, and it is clamped at both ends rather than trusted.
     try env.put("NL_MAX_TOKENS", "16000");
-    try t.expectEqual(@as(u32, 16000), turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false));
+    try t.expectEqual(@as(u32, 16000), turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false, null, null));
     try env.put("NL_MAX_TOKENS", "999999");
-    try t.expectEqual(@as(u32, 32768), turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false));
+    try t.expectEqual(@as(u32, 32768), turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false, null, null));
     try env.put("NL_MAX_TOKENS", "1");
-    try t.expectEqual(@as(u32, 256), turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false));
+    try t.expectEqual(@as(u32, 256), turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false, null, null));
     try env.put("NL_MAX_TOKENS", "not a number"); // garbage falls back to the derived budget, never to zero
-    try t.expectEqual(wide, turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false));
+    try t.expectEqual(wide, turnTokenBudget(&env, HOSTED, "deepseek-v4-pro", false, null, null));
+}
+
+test "through the Agent Garrett relay a turn is sized by the service's window and the account's output cap" {
+    const t = std.testing;
+    var env = std.process.Environ.Map.init(t.allocator);
+    defer env.deinit();
+    const RELAY = "http://127.0.0.1:8787/api/v1/garrett/model/v1";
+    const M = garrett_model.MODEL;
+
+    // Without the service's word the relay keeps the loopback estimate it always had (the label names no model).
+    const unsaid = turnTokenBudget(&env, RELAY, M, true, null, null);
+    try t.expectEqual(turnTokenBudget(&env, "http://127.0.0.1:11434/v1", M, false, null, null), unsaid);
+    try t.expectEqual(@as(usize, 8192), windowOf(RELAY, M, null).tokens);
+
+    // With it, the window is the service's, and the relay is a hosted model: a reasoning one gets twice the cap...
+    try t.expectEqual(@as(usize, 131072), windowOf(RELAY, M, 131072).tokens);
+    const said = turnTokenBudget(&env, RELAY, M, true, 131072, null);
+    try t.expectEqual(@as(u32, 16384), said);
+    try t.expect(said > unsaid);
+    // ...and never more than the plan lets one request write: an operator's 4096, an Agent plan's 2048, Chat's 1024.
+    try t.expectEqual(@as(u32, 4096), turnTokenBudget(&env, RELAY, M, true, 131072, 4096));
+    try t.expectEqual(@as(u32, 2048), turnTokenBudget(&env, RELAY, M, true, 131072, 2048));
+    try t.expectEqual(@as(u32, 1024), turnTokenBudget(&env, RELAY, M, true, null, 1024));
+    // a cap above the budget changes nothing
+    try t.expectEqual(said, turnTokenBudget(&env, RELAY, M, true, 131072, 65536));
+
+    // Every other model is untouched by a window hint: its budget follows its id, as before.
+    try t.expectEqual(turnTokenBudget(&env, "https://api.deepseek.com/v1", "deepseek-v4-pro", false, null, null), turnTokenBudget(&env, "https://api.deepseek.com/v1", "deepseek-v4-pro", false, 4096, null));
+    try t.expect(loopbackModel("http://localhost:11434/v1", 131072));
 }
 
 // ---------------------------------------------------------------------------
