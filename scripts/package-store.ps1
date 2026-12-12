@@ -8,6 +8,7 @@ param(
     [string]$NeuronPath,
     [string]$OutputDirectory,
     [string]$MakeAppxPath,
+    [string]$MakePriPath,
     [switch]$Development,
     [switch]$StageOnly
 )
@@ -135,7 +136,27 @@ Copy-Item -LiteralPath (Join-Path $RepoRoot 'desk\assets\fonts\OFL.txt') -Destin
 # No veil-install.txt: this distribution is updated exclusively through the Store.
 # Generate required resolutions from the actual app artwork, preserving its alpha channel.
 Add-Type -AssemblyName System.Drawing
-$art = [Drawing.Image]::FromFile((Join-Path $RepoRoot 'desk\assets\icon48x48.png'))
+function Save-Icon([Drawing.Image]$Art, [int]$Size, [string]$Path) {
+    $bitmap = New-Object Drawing.Bitmap($Size, $Size)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.Clear([Drawing.Color]::Transparent)
+        $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $graphics.CompositingQuality = [Drawing.Drawing2D.CompositingQuality]::HighQuality
+        $edge = [Math]::Min($Size / $Art.Width, $Size / $Art.Height)
+        $width = [int][Math]::Round($Art.Width * $edge)
+        $height = [int][Math]::Round($Art.Height * $edge)
+        $graphics.DrawImage($Art, [int](($Size - $width) / 2), [int](($Size - $height) / 2), $width, $height)
+        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $graphics.Dispose(); $bitmap.Dispose() }
+}
+# The taskbar, Start and Alt+Tab ask for Square44x44Logo at these exact pixel sizes. Windows draws a plate behind
+# any icon that has no "unplated" variant, and with BackgroundColor="transparent" that plate is the user's accent
+# colour: a blue square behind the app's icon on a default Windows 11 taskbar.
+$TaskbarSizes = @(16, 20, 24, 30, 32, 36, 40, 44, 48, 60, 64, 72, 80, 96, 256)
+$TaskbarVariants = [ordered]@{ plated = ''; unplated = '_altform-unplated'; lightunplated = '_altform-lightunplated' }
+# icon48x48.png is the app's own window and file icon. Every variant uses it, so the Store app looks like the exe.
+$silhouette = [Drawing.Image]::FromFile((Join-Path $RepoRoot 'desk\assets\icon48x48.png'))
 try {
     foreach ($asset in @(
         @{ name = 'Square44x44Logo.png'; size = 44 },
@@ -143,20 +164,15 @@ try {
         @{ name = 'StoreLogo.png'; size = 50 },
         @{ name = 'ListingIcon.png'; size = 300 }
     )) {
-        $bitmap = New-Object Drawing.Bitmap($asset.size, $asset.size)
-        $graphics = [Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $graphics.Clear([Drawing.Color]::Transparent)
-            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-            $graphics.CompositingQuality = [Drawing.Drawing2D.CompositingQuality]::HighQuality
-            $edge = [Math]::Min($asset.size / $art.Width, $asset.size / $art.Height)
-            $width = [int][Math]::Round($art.Width * $edge)
-            $height = [int][Math]::Round($art.Height * $edge)
-            $graphics.DrawImage($art, [int](($asset.size - $width) / 2), [int](($asset.size - $height) / 2), $width, $height)
-            $bitmap.Save((Join-Path $stage ('Assets\' + $asset.name)), [Drawing.Imaging.ImageFormat]::Png)
-        } finally { $graphics.Dispose(); $bitmap.Dispose() }
+        Save-Icon $silhouette $asset.size (Join-Path $stage ('Assets\' + $asset.name))
     }
-} finally { $art.Dispose() }
+    # plated: drawn on the accent plate. unplated: dark taskbar and Start. lightunplated: light taskbar and Start.
+    foreach ($suffix in $TaskbarVariants.Values) {
+        foreach ($size in $TaskbarSizes) {
+            Save-Icon $silhouette $size (Join-Path $stage "Assets\Square44x44Logo.targetsize-$size$suffix.png")
+        }
+    }
+} finally { $silhouette.Dispose() }
 
 $manifest = Get-Content -LiteralPath (Join-Path $RepoRoot 'packaging\windows\AppxManifest.xml.in') -Raw
 foreach ($entry in @{
@@ -169,6 +185,55 @@ foreach ($entry in @{
     $manifest = $manifest.Replace($entry.Key, [Security.SecurityElement]::Escape([string]$entry.Value))
 }
 Write-Utf8 (Join-Path $stage 'AppxManifest.xml') $manifest
+
+# Windows finds the sized and unplated icons only through resources.pri. Without it the package shows the single
+# Square44x44Logo.png on the accent plate, whatever else is in Assets.
+if (-not $MakePriPath) {
+    $command = Get-Command makepri.exe -ErrorAction SilentlyContinue
+    if ($command) { $MakePriPath = $command.Source }
+    else {
+        $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+        if (Test-Path -LiteralPath $sdkRoot) {
+            foreach ($sdk in (Get-ChildItem -LiteralPath $sdkRoot -Directory | Sort-Object Name -Descending)) {
+                foreach ($arch in @('x64', 'x86')) {
+                    $candidate = Join-Path $sdk.FullName "$arch\makepri.exe"
+                    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $MakePriPath = $candidate; break }
+                }
+                if ($MakePriPath) { break }
+            }
+        }
+    }
+}
+if ($MakePriPath) {
+    $priWork = Join-Path $OutputDirectory ('pri-' + [guid]::NewGuid().ToString('N'))
+    $priRoot = Join-Path $priWork 'root'
+    New-Item -ItemType Directory -Path (Join-Path $priRoot 'Assets') | Out-Null
+    try {
+        # Index the images only: the executables and licences are not resources.
+        Copy-Item -Path (Join-Path $stage 'Assets\*') -Destination (Join-Path $priRoot 'Assets')
+        $priConfig = Join-Path $priWork 'priconfig.xml'
+        & $MakePriPath createconfig /cf $priConfig /dq en-US /pv 10.0.0 /o | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "MakePri createconfig failed (exit $LASTEXITCODE)" }
+        # One index for the whole package: no separate resource packs.
+        Write-Utf8 $priConfig ([IO.File]::ReadAllText($priConfig) -replace '(?s)<packaging>.*?</packaging>', '')
+        & $MakePriPath new /pr $priRoot /cf $priConfig /mn (Join-Path $stage 'AppxManifest.xml') /of (Join-Path $stage 'resources.pri') /o | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "MakePri new failed (exit $LASTEXITCODE)" }
+        $priDump = Join-Path $priWork 'resources.xml'
+        & $MakePriPath dump /if (Join-Path $stage 'resources.pri') /of $priDump /dt Detailed /o | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "MakePri dump failed (exit $LASTEXITCODE)" }
+        $indexed = [IO.File]::ReadAllText($priDump)
+        foreach ($size in $TaskbarSizes) {
+            foreach ($suffix in $TaskbarVariants.Values) {
+                $value = "Assets\Square44x44Logo.targetsize-$size$suffix.png"
+                if (-not $indexed.Contains("<Value>$value</Value>")) { throw "resources.pri does not index $value" }
+            }
+        }
+    } finally { Remove-Item -LiteralPath $priWork -Recurse -Force -ErrorAction SilentlyContinue }
+} elseif ($StageOnly) {
+    Write-Warning 'MakePri not found: the staged files have no resources.pri, so Windows would plate the taskbar icon.'
+} else {
+    throw "MakePri not found. Install the Windows SDK, or pass -MakePriPath. Staged files: $stage"
+}
 
 if (-not $StageOnly) {
     if (-not $MakeAppxPath) {
