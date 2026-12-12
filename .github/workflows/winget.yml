@@ -1,6 +1,11 @@
 name: Test WinGet installation
 on:
   workflow_dispatch:
+    inputs:
+      install:
+        description: Exercise WinGet install and removal in addition to validating the downloads
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,11 +24,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare WinGet on a clean ARM runner
-        if: matrix.os == 'windows-11-arm'
+      - name: Prepare a WinGet client with schema 1.28 support
         shell: powershell
         run: |
-          if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+          $current = if (Get-Command winget.exe -ErrorAction SilentlyContinue) { [version]((winget --version).TrimStart('v')) } else { [version]'0.0' }
+          if ($current -lt [version]'1.28') {
             $base = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
             $app = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
             $deps = 'DesktopAppInstaller_Dependencies.zip'
@@ -34,8 +39,12 @@ jobs:
             if ((Get-FileHash $app).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') { throw 'App Installer digest mismatch' }
             if ((Get-FileHash $deps).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0') { throw 'Dependency digest mismatch' }
             Expand-Archive -LiteralPath $deps -DestinationPath dependencies
-            $packages = (Get-ChildItem -LiteralPath 'dependencies\arm64' -File -Filter '*.appx').FullName
-            Add-AppxPackage -Path $app -DependencyPath $packages
+            $arch = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'x64' }
+            $packages = (Get-ChildItem -LiteralPath "dependencies\$arch" -File -Filter '*.appx').FullName
+            # The reusable Windows image runs Widgets with a shared framework
+            # open. Only the GitHub-hosted test VM may update that framework.
+            if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'A disposable hosted VM is required' }
+            Add-AppxPackage -Path $app -DependencyPath $packages -ForceApplicationShutdown
             "$env:LOCALAPPDATA\Microsoft\WindowsApps" >> $env:GITHUB_PATH
           }
       - name: Test the manifest in a clean Windows VM
@@ -57,22 +66,22 @@ jobs:
           $digest = (Get-FileHash -LiteralPath $file[0].FullName).Hash
           if (!(Select-String -LiteralPath 'packaging/dist/checksums.txt' -Pattern "^$digest  Agent-Garrett-1[.]1[.]51-windows-$cpu-setup[.]exe$" -Quiet)) { throw 'Wrong installer' }
       # Server editions can display a modal dialog on untrusted local manifests.
-      # Use the Windows client for the end-to-end test. Both installers are
-      # independently tested in installers.yml.
+      # The separate installers.yml runs the native install, repair, launch
+      # and removal checks unconditionally on both architectures.
       - name: Install using WinGet
-        if: matrix.os == 'windows-11-arm'
+        if: inputs.install
         timeout-minutes: 3
         run: |
           winget install --manifest $env:MANIFEST --dependency-source winget --silent --disable-interactivity --accept-source-agreements
           if ($LASTEXITCODE) { throw 'Install failed' }
       - name: Verify the installed app
-        if: matrix.os == 'windows-11-arm'
+        if: inputs.install
         run: |
           $exe = "$env:LOCALAPPDATA\Programs\AgentGarrett\garrett.exe"
           python packaging/dist/smoke-managed.py $exe 1.1.51
           if ($LASTEXITCODE) { throw 'Launch failed' }
       - name: Remove using WinGet
-        if: matrix.os == 'windows-11-arm'
+        if: inputs.install
         timeout-minutes: 3
         run: |
           $exe = "$env:LOCALAPPDATA\Programs\AgentGarrett\garrett.exe"

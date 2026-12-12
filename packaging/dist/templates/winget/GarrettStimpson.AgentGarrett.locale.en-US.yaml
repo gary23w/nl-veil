@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: GarrettStimpson.AgentGarrett
 PackageVersion: 1.1.51
@@ -21,4 +21,4 @@ Tags:
 - chat
 ReleaseNotesUrl: https://github.com/gary23w/agent-garrett/releases/tag/v1.1.51
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
