@@ -1,0 +1,16 @@
+# Installer sources live in dist. Only check in source files from that directory.
+!dist/
+dist/*
+!dist/*.py
+!dist/*.sh
+!dist/*.c
+!dist/*.iss
+!dist/*.ps1
+!dist/*.json
+!dist/*.md
+!dist/*.rb
+!dist/*.nix
+!dist/*.yml
+!dist/*.txt
+!dist/templates/
+!dist/tests/

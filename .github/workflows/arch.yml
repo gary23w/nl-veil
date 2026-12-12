@@ -1,0 +1,31 @@
+name: Check the Arch recipe
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  makepkg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build as an unprivileged account and verify installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed python libx11 libgl libxcursor libxrandr libxi libxinerama xdg-utils
+          useradd -m packager
+          cp packaging/dist/templates/arch/PKGBUILD /home/packager/
+          runuser -u packager -- bash -c 'cd "$HOME" && makepkg --printsrcinfo > .SRCINFO && makepkg --noconfirm'
+          pacman -U --noconfirm /home/packager/agent-garrett-bin-*.pkg.tar.zst
+          runuser -u packager -- python3 packaging/dist/smoke-managed.py /usr/bin/agent-garrett 1.1.51
+          pacman -R --noconfirm agent-garrett-bin
+          cp /home/packager/.SRCINFO arch-srcinfo.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-srcinfo
+          path: arch-srcinfo.txt

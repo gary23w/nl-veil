@@ -1,0 +1,70 @@
+name: Test distribution packages
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: fedora:latest
+            file: agent-garrett-1.1.51-1.x86_64.rpm
+          - os: archlinux:base
+            file: agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install and remove on a clean distribution
+        shell: bash
+        env:
+          PKG: ${{ matrix.file }}
+        run: |
+          set -euo pipefail
+          if [[ "$PKG" == *.rpm ]]; then
+            dnf -y install python3
+            install=(dnf -y install)
+            remove=(dnf -y remove agent-garrett)
+          else
+            pacman -Syu --noconfirm --needed python
+            install=(pacman -U --noconfirm)
+            remove=(pacman -R --noconfirm agent-garrett-bin)
+          fi
+          curl -fLsS --retry 3 -o "$PKG" "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/$PKG"
+          awk -v file="$PKG" '$2 == file' packaging/dist/checksums.txt | sha256sum -c -
+          export HOME="$RUNNER_TEMP/test user"
+          mkdir -p "$HOME/.local/share/garrett/data"
+          echo preserved > "$HOME/.local/share/garrett/data/test"
+          for n in 1 2; do
+            "${install[@]}" "./$PKG"
+            python3 packaging/dist/smoke-managed.py /usr/bin/agent-garrett 1.1.51
+            "${remove[@]}"
+            test ! -e /usr/bin/agent-garrett
+            grep -qx preserved "$HOME/.local/share/garrett/data/test"
+          done
+  pacstall:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the Pacstall recipe
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o pacstall.deb https://github.com/pacstall/pacstall/releases/download/7.0.0/pacstall_7.0.0-pacstall1_all.deb
+          echo "a7601ac53fb0d564e429ef9ecfc8af8361253a0f57c458851bedb5330fcc2275  pacstall.deb" | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y ./pacstall.deb
+          cd packaging/dist/templates
+          pacstall -P -I ./agent-garrett-deb.pacscript
+          python3 ../smoke-managed.py /usr/bin/agent-garrett 1.1.51
+          pacstall -P -R agent-garrett-deb
+          test ! -e /usr/bin/agent-garrett

@@ -1,0 +1,63 @@
+name: Verify published downloads
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  downloads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check public release links and digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("packaging/dist/inputs.json"))["version"])')
+          gh api "repos/gary23w/agent-garrett/releases/tags/v$version" | python3 packaging/dist/check-links.py
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, cpu: x86_64 }
+          - { os: ubuntu-22.04-arm, cpu: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash packaging/dist/verify-linux.sh
+  mac:
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the exact universal archive built on Apple silicon
+        run: |
+          archive=Agent-Garrett-1.1.51-universal-macos.zip
+          curl --retry 3 -fsSL "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/$archive" -o "$archive"
+          grep -F "$archive" packaging/dist/checksums.txt | shasum -a 256 --check
+          ditto -x -k "$archive" .
+          codesign --verify --deep --strict "Agent Garrett.app"
+          python3 packaging/dist/smoke-managed.py "Agent Garrett.app/Contents/MacOS/AgentGarrett" 1.1.51
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify an upgrade from nl-veil on a disposable profile
+        run: python packaging/dist/test-legacy.py

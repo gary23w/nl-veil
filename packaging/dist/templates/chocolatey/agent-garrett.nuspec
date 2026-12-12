@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>agent-garrett</id>
+    <version>1.1.51</version>
+    <title>Agent Garrett</title>
+    <authors>Garrett Stimpson</authors>
+    <owners>gary23w</owners>
+    <projectUrl>https://agent.garrettstimpson.ca/</projectUrl>
+    <packageSourceUrl>https://github.com/gary23w/agent-garrett/tree/main/packaging/dist/templates/chocolatey</packageSourceUrl>
+    <projectSourceUrl>https://github.com/gary23w/agent-garrett</projectSourceUrl>
+    <bugTrackerUrl>https://github.com/gary23w/agent-garrett/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/gary23w/agent-garrett/blob/v1.1.51/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <iconUrl>https://raw.githubusercontent.com/gary23w/agent-garrett/v1.1.51/packaging/extension-store/images/store-icon-128.png</iconUrl>
+    <tags>agent-garrett ai assistant desktop chat automation</tags>
+    <summary>Desktop assistant with local tools and scheduled tasks.</summary>
+    <description>Agent Garrett runs tools on your computer and uses hosted AI with an active Agent Garrett account. Install for the current Windows user on x64 or ARM64. This package uses the same per-user installer as standalone Windows Setup and WinGet. Use only one of those channels at a time. Neuron requires the matching Microsoft Visual C++ v14 runtime.</description>
+    <releaseNotes>https://github.com/gary23w/agent-garrett/releases/tag/v1.1.51</releaseNotes>
+    <dependencies>
+      <dependency id="vcredist140" />
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

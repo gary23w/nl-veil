@@ -47,7 +47,7 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) OS=windows ;;
   *) OS=$(uname -s | tr '[:upper:]' '[:lower:]') ;;
 esac
-case "$(uname -m)" in
+case "${GARRETT_BUILD_ARCH:-$(uname -m)}" in
   x86_64|amd64) ARCH=x86_64 ;;
   arm64|aarch64) ARCH=arm64 ;;
   *) ARCH=$(uname -m) ;;
@@ -118,7 +118,8 @@ say "building the app for $OS/$ARCH (ReleaseFast, stripped, GUI linked in)"
   cd "$ROOT"
   set --
   if [ "$OS" = linux ]; then
-    # Pin the glibc ABI used by the Ubuntu 24.04 release runner. Zig treats an
+    # Distro packages build on 22.04 so the app and Neuron can run on older hosts.
+    # Keep the existing 24.04 target for the portable release. Zig treats an
     # explicit glibc target as non-native, so pass the system X11/GL search paths.
     if ! pkg-config --exists x11 gl; then
       say "install pkg-config and the Linux X11 and OpenGL development libraries"
@@ -134,7 +135,11 @@ say "building the app for $OS/$ARCH (ReleaseFast, stripped, GUI linked in)"
         ln -s "$includedir/$headers" "$STAGE/linux-system/include/$headers"
       fi
     done
-    set -- "-Dtarget=$ARCH-linux-gnu.2.39" --search-prefix "$STAGE/linux-system"
+    zig_arch="$ARCH"
+    [ "$zig_arch" != arm64 ] || zig_arch=aarch64
+    set -- "-Dtarget=$zig_arch-linux-gnu.${GARRETT_GLIBC:-2.39}" --search-prefix "$STAGE/linux-system"
+  elif [ "$OS-$ARCH" = windows-arm64 ]; then
+    set -- "-Dtarget=aarch64-windows"
   fi
   "$ZIG" build --release=fast $ZCPU "$@" --cache-dir "$CACHE" --prefix "$STAGE/server"
 )

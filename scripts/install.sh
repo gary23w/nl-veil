@@ -44,19 +44,71 @@ app_exe() {
   return 1
 }
 
+# The shell installer must never claim another channel's launcher or app bundle.
+case "$DIR" in
+  /*) ;;
+  *) die "GARRETT_INSTALL_DIR must be an absolute path." ;;
+esac
+case "$DIR" in
+  /|"$HOME"|*/..|*/../*|*/.|*/./*|*'"'*|*'$'*|*\\*|*'`'*|*'%'*|*'
+'*) die "Choose a dedicated installation directory with a simple path." ;;
+esac
+if [ -L "$DIR" ] || [ -L "$DIR/bin" ] || [ -L "$DIR/data" ]; then
+  die "Choose a dedicated installation directory without symlinks."
+fi
+owned=0
+if [ -f "$DIR/veil-install.txt" ] && [ "$(tr -d '\r\n' < "$DIR/veil-install.txt")" = veil-bundle-v1 ] &&
+   [ -f "$DIR/bin/neuron" ] && app_exe "$DIR" >/dev/null; then
+  owned=1
+fi
+for item in garrett agent-garrett start start.cmd veil-install.txt LICENSE README.txt bin/neuron; do
+  if [ -L "$DIR/$item" ] || [ -d "$DIR/$item" ] || { [ -e "$DIR/$item" ] && [ "$owned" = 0 ]; }; then
+    die "Another installation or file occupies $DIR/$item. Keep each channel in its own directory."
+  fi
+done
+owns_launcher() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -Fq "exec \"$DIR/" "$1"
+}
+owns_desktop() {
+  [ -f "$DESKTOP" ] && [ ! -L "$DESKTOP" ] && grep -Fxq "Path=$DIR" "$DESKTOP"
+}
+owns_mac() {
+  [ ! -L "$APP" ] && [ ! -L "$APP/Contents" ] && [ ! -L "$APP/Contents/MacOS" ] &&
+  [ ! -L "$APP/Contents/Info.plist" ] && [ ! -f "$APP/Contents/MacOS/AgentGarrett" ] &&
+  owns_launcher "$APP/Contents/MacOS/garrett"
+}
+if [ -d "$DIR" ] && EXISTING="$(app_exe "$DIR")" && command -v pgrep >/dev/null 2>&1 && pgrep -f "^$EXISTING" >/dev/null 2>&1; then
+  die "Agent Garrett is running from $DIR. Quit it, then run this again."
+fi
 if [ "${GARRETT_UNINSTALL:-}" = 1 ]; then
-  if [ -d "$DIR" ]; then
-    rm -f "$DIR/garrett" "$DIR/agent-garrett" "$DIR/start" "$DIR/start.cmd" "$DIR/veil-install.txt" "$DIR/LICENSE" "$DIR/README.txt"
-    rm -rf "$DIR/bin"
-    if [ "${GARRETT_PURGE:-}" = 1 ]; then rm -rf "$DIR"; else rmdir "$DIR" 2>/dev/null || true; fi
+  if [ "$owned" = 1 ]; then
+    rm -f "$DIR/garrett" "$DIR/agent-garrett" "$DIR/start" "$DIR/start.cmd" "$DIR/veil-install.txt" "$DIR/LICENSE" "$DIR/README.txt" "$DIR/bin/neuron"
+    rmdir "$DIR/bin" 2>/dev/null || true
+    if [ "${GARRETT_PURGE:-}" = 1 ]; then rm -rf "$DIR/data"; fi
+    rmdir "$DIR" 2>/dev/null || true
   fi
   if [ "$INTEGRATE" = 1 ]; then
-    rm -f "$BIN/garrett" "$DESKTOP"
-    [ "$OS" = macos ] && rm -rf "$APP"
+    if owns_launcher "$BIN/garrett"; then rm -f "$BIN/garrett"; fi
+    if [ "$OS" = linux ] && owns_desktop; then rm -f "$DESKTOP"; fi
+    if [ "$OS" = macos ] && owns_mac; then
+      rm -f "$APP/Contents/MacOS/garrett" "$APP/Contents/Info.plist"
+      rmdir "$APP/Contents/MacOS" "$APP/Contents" "$APP" 2>/dev/null || true
+    fi
   fi
   echo "Agent Garrett is removed."
-  [ -d "$DIR" ] && echo "Your data is kept in $DIR. Delete that folder to remove it too."
+  if [ -d "$DIR/data" ]; then echo "Your data is kept in $DIR/data."; fi
   exit 0
+fi
+if [ "$INTEGRATE" = 1 ]; then
+  if { [ -e "$BIN/garrett" ] || [ -L "$BIN/garrett" ]; } && ! owns_launcher "$BIN/garrett"; then
+    die "The garrett command is already in use. Set GARRETT_NO_INTEGRATION=1 to install the files only."
+  fi
+  if [ "$OS" = linux ] && { [ -e "$DESKTOP" ] || [ -L "$DESKTOP" ]; } && ! owns_desktop; then
+    die "A different launcher is installed at $DESKTOP."
+  fi
+  if [ "$OS" = macos ] && { [ -e "$APP" ] || [ -L "$APP" ]; } && ! owns_mac; then
+    die "An existing Mac app occupies $APP. Keep using that installer or set GARRETT_NO_INTEGRATION=1."
+  fi
 fi
 
 case "$OS-$(uname -m)" in
@@ -102,11 +154,10 @@ elif command -v python3 >/dev/null 2>&1; then python3 -c 'import sys,zipfile; zi
 else die "unzip or python3 is needed to unpack the download."; fi
 BUNDLE="$WORK/x/agent-garrett-$TAG-$PLATFORM"
 [ -d "$BUNDLE" ] || die "The release archive is not laid out as expected."
-app_exe "$BUNDLE" >/dev/null && [ -f "$BUNDLE/bin/neuron" ] || die "The release archive is missing the app."
+if ! app_exe "$BUNDLE" >/dev/null || [ ! -f "$BUNDLE/bin/neuron" ]; then die "The release archive is missing the app."; fi
 
-if [ -d "$DIR" ] && EXISTING="$(app_exe "$DIR")" && command -v pgrep >/dev/null 2>&1 && pgrep -f "^$EXISTING" >/dev/null 2>&1; then
-  die "Agent Garrett is running from $DIR. Quit it, then run this again."
-fi
+chmod +x "$BUNDLE/bin/neuron" "$(app_exe "$BUNDLE")"
+"$(app_exe "$BUNDLE")" --build-version >/dev/null || die "The downloaded app cannot run on this computer. The existing installation is unchanged."
 mkdir -p "$DIR"
 # Program files only: `data` and anything else already in the folder is left as it is.
 cp -R "$BUNDLE/." "$DIR/"

@@ -1,0 +1,57 @@
+{
+    "version": "1.1.51",
+    "description": "Desktop AI assistant with local tools, chat and scheduled tasks. Hosted AI requires an active plan.",
+    "homepage": "https://agent.garrettstimpson.ca/",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-windows-x86_64.zip",
+            "hash": "ae4af5684c63281a2a246ab9a6adb09ffb623c9ef1ecda3adacbd73aadcffb98",
+            "extract_dir": "agent-garrett-v1.1.51-windows-x86_64"
+        },
+        "arm64": {
+            "url": "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-windows-arm64.zip",
+            "hash": "acf28a7e62a869eaabd6469b13de821046a52b5e14f3719f688f36fbc4c95446",
+            "extract_dir": "agent-garrett-v1.1.51-windows-arm64"
+        }
+    },
+    "pre_install": "if (Test-Path -LiteralPath \"$dir\\veil-install.txt\") { Remove-Item -LiteralPath \"$dir\\veil-install.txt\" -Force }",
+    "bin": [
+        [
+            "garrett.exe",
+            "agent-garrett"
+        ]
+    ],
+    "shortcuts": [
+        [
+            "garrett.exe",
+            "Agent Garrett (Scoop)"
+        ]
+    ],
+    "persist": "data",
+    "notes": [
+        "Sign in with an Agent Garrett account. Use Scoop to update the app.",
+        "Neuron needs Microsoft Visual C++ v14. Select the matching runtime at https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist."
+    ],
+    "checkver": {
+        "github": "https://github.com/gary23w/agent-garrett"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/gary23w/agent-garrett/releases/download/v$version/agent-garrett-v$version-windows-x86_64.zip",
+                "extract_dir": "agent-garrett-v$version-windows-x86_64",
+                "hash": {
+                    "url": "https://github.com/gary23w/agent-garrett/releases/download/v$version/SHA256SUMS-windows-x86_64.txt"
+                }
+            },
+            "arm64": {
+                "url": "https://github.com/gary23w/agent-garrett/releases/download/v$version/agent-garrett-v$version-windows-arm64.zip",
+                "extract_dir": "agent-garrett-v$version-windows-arm64",
+                "hash": {
+                    "url": "https://github.com/gary23w/agent-garrett/releases/download/v$version/SHA256SUMS-windows-arm64.txt"
+                }
+            }
+        }
+    }
+}

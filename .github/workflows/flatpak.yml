@@ -1,0 +1,30 @@
+name: Build and test Flatpak
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  flatpak:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build a standalone bundle
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y flatpak dbus-x11
+          bash packaging/dist/flatpak.sh
+      - name: Verify install, launch and reinstall
+        run: dbus-run-session -- bash packaging/dist/test-flatpak.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.os }}
+          path: packaging/dist/output/*.flatpak
+          if-no-files-found: error

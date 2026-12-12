@@ -1,0 +1,84 @@
+name: Package manager tests
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  brew:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2
+        if: runner.os == 'Linux'
+      - name: Install the staged formula and test both components
+        run: |
+          # tap-new makes a private commit on the disposable runner.
+          git config --global user.name 'Package test'
+          git config --global user.email test@example.invalid
+          brew tap-new local/garrett-tests
+          cp packaging/dist/agent-garrett.rb "$(brew --repository local/garrett-tests)/Formula/"
+          brew install --formula local/garrett-tests/agent-garrett
+          brew test local/garrett-tests/agent-garrett
+          python3 packaging/dist/smoke-managed.py "$(command -v agent-garrett)" "$(python3 -c 'import json; print(json.load(open("packaging/dist/inputs.json"))["version"])')"
+          brew uninstall agent-garrett
+  scoop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ScoopInstaller/Scoop
+          ref: fdd8f6a77e42e9650a53b0a6f033b92f263e6dc5
+          path: test-scoop/apps/scoop/current
+          persist-credentials: false
+      - name: Verify Scoop install, persistence and removal
+        shell: pwsh
+        run: |
+          $env:SCOOP = Join-Path $PWD 'test-scoop'
+          $env:SCOOP_CONFIG = Join-Path $env:SCOOP 'config'
+          New-Item -ItemType Directory -Force -Path "$env:SCOOP\shims","$env:SCOOP\buckets","$env:SCOOP_CONFIG" | Out-Null
+          $scoop = Join-Path $env:SCOOP 'apps/scoop/current/bin/scoop.ps1'
+          & $scoop config last_update (Get-Date).ToString('o')
+          $env:PATH = "$env:SCOOP\shims;$env:PATH"
+          $manifest = Resolve-Path packaging/dist/agent-garrett.json
+          $version = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).version
+          $app = "$env:SCOOP\apps\agent-garrett\current"
+          $testData = "$app\data\state-test"
+          foreach ($install in 1,2) {
+            & $scoop install "$manifest"
+            if (!(Test-Path "$app\bin\neuron.exe") -or (Test-Path "$app\veil-install.txt")) { throw 'Bad Scoop payload' }
+            $expected = if ($env:RUNNER_ARCH -eq 'ARM64') { 0xAA64 } else { 0x8664 }
+            foreach ($path in @("$app\garrett.exe", "$app\bin\neuron.exe")) {
+              $pe = [IO.File]::ReadAllBytes($path)
+              $machine = [BitConverter]::ToUInt16($pe, [BitConverter]::ToInt32($pe, 60) + 4)
+              if ($machine -ne $expected) { throw "Architecture mismatch in $path" }
+            }
+            if ((& agent-garrett --build-version) -ne $version) { throw 'Scoop shim failed' }
+            if ($install -eq 1) {
+              'saved data' | Set-Content -LiteralPath $testData
+              python packaging/dist/smoke-managed.py "$app\garrett.exe" $version
+              if ($LASTEXITCODE) { throw 'Scoop launch failed' }
+            } elseif ((Get-Content -LiteralPath $testData) -ne 'saved data') { throw 'Profile lost' }
+            & $scoop uninstall agent-garrett
+            if (Test-Path "$app\garrett.exe") { throw 'Scoop uninstall failed' }
+          }

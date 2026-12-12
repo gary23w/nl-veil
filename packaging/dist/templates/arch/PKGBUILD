@@ -1,0 +1,26 @@
+# Maintainer: Garrett Stimpson <info@garrettstimpson.ca>
+pkgname=agent-garrett-bin
+pkgver=1.1.51
+pkgrel=1
+pkgdesc='Desktop AI assistant for chat, scheduled tasks and local tools'
+arch=('x86_64' 'aarch64')
+url='https://github.com/gary23w/agent-garrett'
+license=('MIT')
+depends=('glibc>=2.35' 'gcc-libs' 'libx11' 'libgl' 'libxcursor' 'libxrandr' 'libxi' 'libxinerama' 'xdg-utils')
+provides=("agent-garrett=$pkgver")
+conflicts=('agent-garrett')
+options=('!strip' '!debug')
+source_x86_64=("$url/releases/download/v$pkgver/agent-garrett-$pkgver-linux-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/agent-garrett-$pkgver-linux-arm64.tar.gz")
+sha256sums_x86_64=('3a60c682739748c25435e7e97cf02319b9845e79647b2a740cfe5c416b213e4a')
+sha256sums_aarch64=('f63516dd726b9862d1991cb4a78686c289718a3834e801eeb026bb72bf63cf55')
+
+package() {
+  cd "$srcdir/agent-garrett"
+  install -Dm755 bin/agent-garrett "$pkgdir/usr/bin/agent-garrett"
+  install -Dm755 lib/agent-garrett/garrett "$pkgdir/usr/lib/agent-garrett/garrett"
+  install -Dm755 lib/agent-garrett/bin/neuron "$pkgdir/usr/lib/agent-garrett/bin/neuron"
+  install -Dm644 lib/agent-garrett/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 share/applications/agent-garrett.desktop "$pkgdir/usr/share/applications/agent-garrett.desktop"
+  install -Dm644 share/icons/hicolor/128x128/apps/agent-garrett.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/agent-garrett.png"
+}

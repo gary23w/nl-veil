@@ -1,0 +1,82 @@
+name: Test desktop installers
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            archive: windows-x86_64
+          - arch: arm64
+            archive: windows-arm64
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile per-user setup
+        working-directory: packaging/dist
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw inputs.json | ConvertFrom-Json).version
+          python stage.py ${{ matrix.archive }} stage
+          if ($LASTEXITCODE) { throw 'Unverified archive' }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $compiler "/DAppVersion=$version" "/DTargetCPU=${{ matrix.arch }}" windows.iss
+          if ($LASTEXITCODE) { throw 'Could not build installer' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-windows-${{ matrix.arch }}
+          path: packaging/dist/output/*.exe
+          if-no-files-found: error
+  verify-windows:
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-2025
+          - arch: arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup-windows-${{ matrix.arch }}
+          path: setup
+      - name: Exercise native install, repair and removal
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw packaging/dist/inputs.json | ConvertFrom-Json).version
+          $installer = (Get-Item "setup/Agent-Garrett-$version-windows-${{ matrix.arch }}-setup.exe").FullName
+          ./packaging/dist/test-setup.ps1 -Installer $installer -Version $version
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test the universal Mac application
+        run: bash packaging/dist/mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universal-${{ matrix.os }}
+          path: packaging/dist/output/*.zip
+          if-no-files-found: error

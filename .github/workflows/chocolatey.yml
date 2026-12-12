@@ -1,0 +1,42 @@
+name: Test Chocolatey package
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  choco:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble NuGet package for Chocolatey
+        working-directory: packaging/dist/templates/chocolatey
+        run: |
+          choco pack agent-garrett.nuspec
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+      - name: Verify per-user installation, preservation and removal
+        run: |
+          $packages = (Resolve-Path 'packaging/dist/templates/chocolatey').Path
+          $dir = "$env:LOCALAPPDATA\Programs\AgentGarrett"
+          $sentinel = "$dir\data\keep.txt"
+          foreach ($attempt in 1,2) {
+            choco install agent-garrett -y --source "$packages;https://community.chocolatey.org/api/v2/" --version=1.1.51 --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Installation failed' }
+            python packaging/dist/smoke-managed.py "$dir\garrett.exe" 1.1.51
+            if ($LASTEXITCODE -ne 0) { throw 'Launch failed' }
+            if ($attempt -eq 1) {
+              New-Item -ItemType Directory -Force -Path "$dir\data" | Out-Null
+              Set-Content -LiteralPath $sentinel -Value 'saved'
+            }
+            choco uninstall agent-garrett -y --no-progress
+            if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath "$dir\garrett.exe")) { throw 'Uninstall failed' }
+            if ((Get-Content -LiteralPath $sentinel) -ne 'saved') { throw 'Test profile lost' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chocolatey
+          path: packaging/dist/templates/chocolatey/*.nupkg
+          if-no-files-found: error

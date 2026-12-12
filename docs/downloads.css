@@ -1,0 +1,84 @@
+* { box-sizing: border-box }
+:root {
+  color-scheme: light dark;
+  --ink: #14223c;
+  --muted: #52627b;
+  --line: #dce3f0;
+  --tint: #f4f7fd;
+  --accent: #234dc8;
+  --surface: #fff;
+  font: 16px/1.55 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--surface);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f3f6ff;
+    --muted: #bfcbdf;
+    --line: #32425e;
+    --tint: #141f33;
+    --accent: #9bb9ff;
+    --surface: #0e1525;
+  }
+}
+body { margin: 0 }
+header, main, footer { width: min(68rem, 90%); margin: auto }
+header, footer, .actions, .command, nav { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap }
+header, footer { justify-content: space-between; padding-block: 1.35rem; font-size: .94rem }
+header, section { border-bottom: 1px solid var(--line) }
+footer { padding-block: 2rem 3rem }
+a { color: var(--accent); text-underline-offset: .2em }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px }
+.brand { display: inline-flex; gap: .6rem; align-items: center; color: var(--ink); text-decoration: none; font-size: 1.13rem; letter-spacing: -.04em; font-weight: 730 }
+.intro { padding: clamp(2.35rem, 6vw, 5rem) 0 clamp(2rem, 5vw, 4rem) }
+h1, h2, h3, p { margin: 0 }
+h1, h2 { text-wrap: balance; line-height: 1.08; letter-spacing: -.055em }
+h1 { font-size: clamp(2.65rem, 6.3vw, 4.65rem); max-width: 16em; margin: .23em 0 }
+h2 { font-size: clamp(1.8rem, 3.5vw, 2.5rem) }
+h3 { font-size: 1.08rem; letter-spacing: -.02em }
+p, li { color: var(--muted); max-width: 62ch; overflow-wrap: anywhere }
+p + p { margin-top: .75rem }
+.intro p { font-size: 1.14rem; max-width: 55ch }
+.kicker { font-size: .81rem; color: var(--accent); font-weight: 700; letter-spacing: .1em; text-transform: uppercase }
+.intro nav { margin-top: 1.75rem; gap: .65rem }
+nav a, .primary, .choice, button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.8rem;
+  padding: .6rem 1.15rem; border-radius: .62rem; text-decoration: none;
+  background: var(--surface); border: 1px solid var(--line);
+  font-weight: 640; color: var(--ink); cursor: pointer
+}
+nav a:hover, .choice:hover, button:hover { border-color: var(--accent); color: var(--accent) }
+.primary, nav [aria-current] { background: #244fcd; color: white; border-color: transparent }
+.primary:hover, nav [aria-current]:hover { background: #193aa0; color: white }
+.platform { display: grid; grid-template-columns: 32% minmax(0, 1fr); gap: 2rem; padding: clamp(2.3rem, 5vw, 3.5rem) 0 }
+.platform:target { scroll-margin-top: 1rem }
+.platform:target h2 { color: var(--accent) }
+.platform > div > * + * { margin-top: 1.05rem }
+.platform > div:first-child p { font-size: .97rem; margin-top: .7rem }
+.command { gap: .5rem; flex-wrap: nowrap; padding: .7rem .85rem; background: var(--tint); border-radius: .7rem }
+.command code { flex: 1; min-width: 0; white-space: pre-wrap; line-height: 1.75 }
+code { font: .9em ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere }
+button { min-height: 2.4rem; padding: .38rem .75rem; font-size: .87rem; font-family: inherit }
+details { padding-top: 1rem; border-top: 1px solid var(--line) }
+details > * + * { margin-top: .9rem }
+summary { font-weight: 650; cursor: pointer }
+table { border-collapse: collapse; width: 100%; font-size: .96rem }
+th, td { text-align: left; padding: .8rem .5rem; border-bottom: 1px solid var(--line) }
+th:first-child { padding-left: 0 }
+th { font-weight: 580 }
+td a { padding-block: .55rem; font-weight: 630 }
+thead { color: var(--muted) }
+ol { margin-bottom: 0; padding-left: 1.3rem }
+li + li { margin-top: .7rem }
+@media (max-width: 760px) {
+  header { gap: .65rem }
+  header .actions { gap: .72rem }
+  .platform { grid-template-columns: minmax(0, 1fr); gap: 1.3rem }
+  .intro nav { display: grid; grid-template-columns: 1fr 1fr }
+  nav a { padding-inline: .5rem }
+  .command { align-items: start; flex-direction: column }
+  th, td { padding: .78rem .25rem }
+  table { font-size: .9rem }
+  .actions { gap: .7rem }
+}

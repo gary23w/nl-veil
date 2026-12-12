@@ -1,0 +1,84 @@
+name: Native package builds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, platform: linux, arch: x86_64 }
+          - { os: ubuntu-22.04-arm, platform: linux, arch: arm64 }
+          - { os: windows-11-arm, platform: windows, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: gary23w/neuron-db
+          ref: ce24f9686c7b749d42b75bfdc63b02521ae12238
+          path: neuron-db
+          persist-credentials: false
+      - uses: mlugg/setup-zig@v2
+        if: runner.os != 'Windows'
+        with:
+          version: 0.16.0
+      # Native Zig 0.16 crashes before it processes build.zig on Windows ARM.
+      # Run the x64 compiler through Windows emulation, targeting aarch64-windows.
+      - name: Prepare the pinned x64 Zig compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'zig.zip'
+          Invoke-WebRequest 'https://ziglang.org/download/0.16.0/zig-x86_64-windows-0.16.0.zip' -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne '68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e') { throw 'Zig checksum mismatch' }
+          tar -xf $zip -C $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP 'zig-x86_64-windows-0.16.0' >> $env:GITHUB_PATH
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+      - name: Build Neuron
+        working-directory: neuron-db/rust/neuron-core
+        run: cargo build --release --features "sqlite secure server trust semantic semantic-db fisher topics"
+      - name: Build desktop with native libraries
+        shell: bash
+        env:
+          GARRETT_BUILD_ARCH: ${{ matrix.arch }}
+          GARRETT_GLIBC: '2.35'
+          NO_BOOTSTRAP: '1'
+        run: |
+          ext=
+          if [ "$RUNNER_OS" = Windows ]; then ext=.exe; fi
+          export NEURON="$GITHUB_WORKSPACE/neuron-db/rust/neuron-core/target/release/neuron$ext"
+          sh scripts/build-official.sh --host-only
+      - name: Confirm architecture and start an isolated server
+        shell: bash
+        run: |
+          version=$(sed -n 's/^const VERSION = "\(.*\)";$/\1/p' src/main.zig | head -1)
+          bundle="bin/agent-garrett-v$version-${{ matrix.platform }}-${{ matrix.arch }}"
+          if [ "$RUNNER_OS" = Windows ]; then
+            python -c 'import pathlib,struct,sys; b=[p.read_bytes() for p in pathlib.Path(sys.argv[1]).glob("**/*.exe")]; assert len(b)==2 and all(struct.unpack_from("<H",x,struct.unpack_from("<I",x,60)[0]+4)[0]==0xaa64 for x in b)' "$bundle"
+          else
+            file "$bundle/garrett" "$bundle/bin/neuron"
+            python3 scripts/check-linux-glibc.py "$bundle/garrett" "$bundle/bin/neuron"
+          fi
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          "$py" scripts/smoke-release.py --bundle "$bundle.zip" --version "$version" --output .release-smoke/native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}-${{ matrix.arch }}
+          path: bin/agent-garrett-v*-${{ matrix.platform }}-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 14

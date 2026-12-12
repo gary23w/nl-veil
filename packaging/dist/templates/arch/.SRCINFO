@@ -1,0 +1,27 @@
+pkgbase = agent-garrett-bin
+	pkgdesc = Desktop AI assistant for chat, scheduled tasks and local tools
+	pkgver = 1.1.51
+	pkgrel = 1
+	url = https://github.com/gary23w/agent-garrett
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	depends = glibc>=2.35
+	depends = gcc-libs
+	depends = libx11
+	depends = libgl
+	depends = libxcursor
+	depends = libxrandr
+	depends = libxi
+	depends = libxinerama
+	depends = xdg-utils
+	provides = agent-garrett=1.1.51
+	conflicts = agent-garrett
+	options = !strip
+	options = !debug
+	source_x86_64 = https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-x86_64.tar.gz
+	sha256sums_x86_64 = 3a60c682739748c25435e7e97cf02319b9845e79647b2a740cfe5c416b213e4a
+	source_aarch64 = https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-arm64.tar.gz
+	sha256sums_aarch64 = f63516dd726b9862d1991cb4a78686c289718a3834e801eeb026bb72bf63cf55
+
+pkgname = agent-garrett-bin

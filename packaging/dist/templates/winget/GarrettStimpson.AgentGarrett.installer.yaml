@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: GarrettStimpson.AgentGarrett
+PackageVersion: 1.1.51
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+  SilentWithProgress: /SILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+  Log: /LOG="<LOGPATH>"
+UpgradeBehavior: install
+ProductCode: '{A5B0F04F-B3A5-4E11-AE75-E9AEFA19450C}_is1'
+ReleaseDate: 2026-12-12
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-windows-x64-setup.exe
+  InstallerSha256: 0AFB43758597841B557C16036A4C4A7D36E4E2AC8C758C381BEAC9DFE65A4797
+  Dependencies:
+    PackageDependencies:
+    - PackageIdentifier: Microsoft.VCRedist.2015+.x64
+- Architecture: arm64
+  InstallerUrl: https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-windows-arm64-setup.exe
+  InstallerSha256: CDCBF8F83EF31EC111C0747485BF5700B9E3380637D16EA76F04B9C9045D8FC2
+  Dependencies:
+    PackageDependencies:
+    - PackageIdentifier: Microsoft.VCRedist.2015+.arm64
+ManifestType: installer
+ManifestVersion: 1.10.0

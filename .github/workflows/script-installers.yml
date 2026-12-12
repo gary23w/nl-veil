@@ -1,0 +1,73 @@
+name: Test user installers
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  scripts:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm, ubuntu-24.04, macos-15, macos-15-intel]
+    timeout-minutes: 12
+    env:
+      GARRETT_VERSION: v1.1.51
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test Windows user files and conflicts
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'Garrett app'
+          $env:GARRETT_INSTALL_DIR = $dir
+          $env:GARRETT_NO_INTEGRATION = '1'
+          & ./scripts/install.ps1
+          New-Item -ItemType Directory -Path "$dir\data" -Force | Out-Null
+          Set-Content -LiteralPath "$dir\data\test.txt" -Value 'my history'
+          Set-Content -LiteralPath "$dir\bin\other.txt" -Value 'keep'
+          & ./scripts/install.ps1
+          if ((& "$dir\garrett.exe" --build-version) -ne '1.1.51') { throw 'Incorrect installed app' }
+          $env:GARRETT_UNINSTALL = '1'
+          & "$dir\uninstall.ps1"
+          if ((Test-Path -LiteralPath "$dir\garrett.exe") -or (Test-Path -LiteralPath "$dir\bin\neuron.exe")) { throw 'Remove failed' }
+          if ((Get-Content -LiteralPath "$dir\data\test.txt") -ne 'my history' -or (Get-Content -LiteralPath "$dir\bin\other.txt") -ne 'keep') { throw 'Lost data' }
+          Set-Content -LiteralPath "$dir\garrett.exe" -Value 'other app'
+          $refused = $false
+          try { & ./scripts/install.ps1 } catch { if ($_.Exception.Message -like '*Another installation*') { $refused = $true } else { throw } }
+          if (!$refused -or (Get-Content -LiteralPath "$dir\garrett.exe") -ne 'other app') { throw 'Directory conflict' }
+      - name: Test Mac and Linux integration in a temporary home
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          export HOME="$RUNNER_TEMP/Disposable Home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export GARRETT_INSTALL_DIR="$XDG_DATA_HOME/garrett"
+          dir="$GARRETT_INSTALL_DIR"
+          mkdir -p "$HOME/.local/bin"
+          sh scripts/install.sh
+          mkdir -p "$dir/data"
+          echo saved > "$dir/data/state"
+          echo keep > "$dir/bin/other"
+          sh scripts/install.sh
+          test "$("$HOME/.local/bin/garrett" --build-version)" = '1.1.51'
+          if [ "$(uname)" = Darwin ]; then
+            app="$HOME/Applications/Agent Garrett.app/Contents/MacOS"
+            echo standalone > "$app/AgentGarrett"
+            if sh scripts/install.sh; then exit 1; fi
+          fi
+          GARRETT_UNINSTALL=1 sh scripts/install.sh
+          if [ "$(uname)" = Darwin ]; then grep -qx standalone "$app/AgentGarrett"; fi
+          test ! -e "$dir/garrett"
+          test ! -e "$dir/bin/neuron"
+          test ! -e "$HOME/.local/bin/garrett"
+          grep -qx saved "$dir/data/state"
+          grep -qx keep "$dir/bin/other"
+          echo other > "$HOME/.local/bin/garrett"
+          if sh scripts/install.sh; then exit 1; fi
+          grep -qx other "$HOME/.local/bin/garrett"

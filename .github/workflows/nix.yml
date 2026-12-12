@@ -1,0 +1,35 @@
+name: Test Nix installations
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  nix:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
+      - name: Install and test in a temporary profile
+        run: |
+          set -euo pipefail
+          flake="$PWD/packaging/dist/templates/nix"
+          profile="$RUNNER_TEMP/garrett-profile"
+          nix flake lock "path:$flake"
+          nix profile install --profile "$profile" "path:$flake"
+          python3 packaging/dist/smoke-managed.py "$profile/bin/agent-garrett" 1.1.51
+          nix profile remove --profile "$profile" --all
+          test ! -e "$profile/bin/agent-garrett"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-22.04'
+        with:
+          name: nix-lock
+          path: packaging/dist/templates/nix/flake.lock
+          if-no-files-found: error

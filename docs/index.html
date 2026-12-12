@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Download Agent Garrett for Windows, Mac, Linux and mobile</title>
+  <meta name="description" content="Get Agent Garrett from Microsoft Store, Homebrew or a Linux package. Install the web app on iPhone, iPad, Android or ChromeOS.">
+  <link rel="icon" href="agent-garrett.png">
+  <link rel="stylesheet" href="downloads.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="https://agent.garrettstimpson.ca/"><img width="32" height="32" alt="" src="agent-garrett.png">Agent Garrett</a>
+    <div class="actions"><a href="https://github.com/gary23w/agent-garrett">GitHub</a><a href="https://agent.garrettstimpson.ca/dashboard">Dashboard ↗</a></div>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <span class="kicker">Downloads &nbsp; / &nbsp; 1.1.51</span>
+      <h1 id="title">Get Agent Garrett</h1>
+      <p>Use local tools and schedule tasks on your desktop. On a phone or tablet, install the web app for chat and your dashboard. Hosted AI requires an active plan.</p>
+      <nav aria-label="Choose your platform">
+        <a href="#windows">Windows</a><a href="#mac">macOS</a><a href="#linux">Linux</a><a href="#mobile">Mobile &amp; web</a>
+      </nav>
+    </section>
+    <section id="windows" class="platform">
+      <div><h2>Windows</h2><p>For existing nl-veil Store users, update Garrett in Microsoft Store.</p></div>
+      <div>
+        <a class="primary" href="https://apps.microsoft.com/detail/9MVQ78SK0CW6">Get Garrett from Microsoft Store ↗</a>
+        <p>For automatic Store updates, use the link above or install the same product with WinGet.</p>
+        <div class="command"><code>winget install --id 9MVQ78SK0CW6 --exact --source msstore</code></div>
+        <details>
+          <summary>Standalone setup and portable ZIP</summary>
+          <p>Standalone installers are unsigned. Neuron uses the <a href="https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist">Visual C++ v14 runtime</a> for your CPU. Choose x64 for Intel or AMD and ARM64 for Snapdragon.</p>
+          <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-windows-x64-setup.exe">Setup · x64</a><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-windows-arm64-setup.exe">Setup · ARM64</a></div>
+          <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-windows-x86_64.zip">Portable ZIP · x64</a><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-windows-arm64.zip">Portable ZIP · ARM64</a></div>
+          <p>Extract the whole portable folder and run <code>garrett.exe</code>. Keep the helper in its <code>bin</code> folder.</p>
+        </details>
+        <details>
+          <summary>Scoop and Chocolatey</summary>
+          <p>With <a href="https://github.com/gary23w/scoop-agent-garrett">Scoop</a>, use the publisher’s bucket. Launch with <code>agent-garrett</code>.</p>
+          <div class="command"><code>scoop bucket add agent-garrett https://github.com/gary23w/scoop-agent-garrett
+scoop install agent-garrett/agent-garrett</code></div>
+          <p>For Chocolatey, save the <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett.1.1.51.nupkg">local package</a> to an empty folder. Open PowerShell there and run the command below. It uses the standalone installer.</p>
+          <div class="command"><code>choco install agent-garrett --version=1.1.51 --source=".;https://community.chocolatey.org/api/v2/"</code></div>
+        </details>
+      </div>
+    </section>
+    <section id="mac" class="platform">
+      <div><h2>macOS</h2><p>macOS 13 or later<br>Apple silicon and Intel</p></div>
+      <div>
+        <h3>Install with Homebrew</h3>
+        <div class="command"><code>brew install gary23w/tap/agent-garrett
+agent-garrett</code></div>
+        <p>Prefer an app you can drag into Applications? The universal ZIP contains a locally signed build. Apple has not notarized it, so macOS may block it.</p>
+        <a class="choice" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-universal-macos.zip">Download universal Mac ZIP ↓</a>
+      </div>
+    </section>
+    <section id="linux" class="platform">
+      <div><h2>Linux</h2><p>OpenGL with X11 or XWayland. Native packages require glibc 2.35 or later. Flatpak uses its own runtime.</p></div>
+      <div>
+        <table aria-label="Linux downloads by CPU">
+          <thead><tr><th scope="col">System or format</th><th scope="col">x64</th><th scope="col">ARM64</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Ubuntu, Debian, Mint</th><td><a aria-label="DEB x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett_1.1.51_amd64.deb">DEB</a></td><td><a aria-label="DEB ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett_1.1.51_arm64.deb">DEB</a></td></tr>
+            <tr><th scope="row">Fedora, openSUSE</th><td><a aria-label="RPM x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-1.x86_64.rpm">RPM</a></td><td><a aria-label="RPM ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-1.aarch64.rpm">RPM</a></td></tr>
+            <tr><th scope="row">Arch Linux</th><td><a aria-label="pacman x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst">pacman</a></td><td><a aria-label="pacman ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-bin-1.1.51-1-aarch64.pkg.tar.zst">pacman</a></td></tr>
+            <tr><th scope="row">AppImage</th><td><a aria-label="AppImage x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-x86_64.AppImage">AppImage</a></td><td><a aria-label="AppImage ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-aarch64.AppImage">AppImage</a></td></tr>
+            <tr><th scope="row">Flatpak</th><td><a aria-label="Flatpak x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-x86_64.flatpak">Flatpak</a></td><td><a aria-label="Flatpak ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-aarch64.flatpak">Flatpak</a></td></tr>
+            <tr><th scope="row">Portable folder</th><td><a aria-label="tar.gz x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-x86_64.tar.gz">tar.gz</a></td><td><a aria-label="tar.gz ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-arm64.tar.gz">tar.gz</a></td></tr>
+          </tbody>
+        </table>
+        <p>Install your distribution’s package and open Agent Garrett from the applications menu. For AppImage, make the file executable. For tar.gz, extract the folder and run <code>agent-garrett/bin/agent-garrett</code>.</p>
+        <details>
+          <summary>Linux installation commands</summary>
+          <p>Use the matching command with the filename you downloaded.</p>
+          <p>Ubuntu, Debian or Mint</p><div class="command"><code>sudo apt install ./agent-garrett_1.1.51_amd64.deb</code></div>
+          <p>Fedora</p><div class="command"><code>sudo dnf install ./agent-garrett-1.1.51-1.x86_64.rpm</code></div>
+          <p>Arch Linux</p><div class="command"><code>sudo pacman -U ./agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst</code></div>
+          <p>Flatpak keeps an isolated profile and limits access to host files and tools.</p>
+          <div class="command"><code>flatpak install --user ./Agent-Garrett-1.1.51-x86_64.flatpak
+flatpak run io.github.gary23w.AgentGarrett</code></div>
+          <p>Nix with flakes enabled</p><div class="command"><code>nix profile install 'github:gary23w/agent-garrett?dir=packaging/dist/templates/nix'</code></div>
+          <p>Homebrew on Linux</p><div class="command"><code>brew install gary23w/tap/agent-garrett</code></div>
+        </details>
+      </div>
+    </section>
+    <section id="mobile" class="platform">
+      <div><h2>Mobile &amp; web</h2><p>iPhone, iPad, Android, ChromeOS and other modern browsers</p></div>
+      <div>
+        <a class="primary" href="https://agent.garrettstimpson.ca/install">Install the web app ↗</a>
+        <p>On iPhone or iPad, open the link in Safari, tap Share and choose Add to Home Screen. On Android or ChromeOS, use the browser’s install option.</p>
+        <p>Sign in for web chat and your dashboard. Local commands and desktop files stay on your computer.</p>
+      </div>
+    </section>
+    <section id="updates" class="platform">
+      <div><h2>Switching versions</h2></div>
+      <div>
+        <ol>
+          <li>Quit running copies and back up your local profile before switching installers. Use the original installation method for routine updates.</li>
+          <li>Windows Store, standalone Setup, Scoop, portable ZIPs and Flatpak keep separate profiles. Local history stays in its original profile.</li>
+          <li>Homebrew, the Mac app, native Linux packages, Linux tarballs and AppImage default to <code>~/.local/share/garrett/data</code>. Open one copy at a time.</li>
+        </ol>
+        <details>
+          <summary>Installed with a script?</summary>
+          <p>Use the revised script for <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1">Windows</a> or <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.sh">macOS and Linux</a>. The Linux script requires x64 and glibc 2.39 or newer. <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-installers-v1.1.51.txt">Verify the scripts</a> before running them.</p>
+        </details>
+        <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-desktop-v1.1.51.txt">Verify SHA-256 checksums</a><a href="https://github.com/gary23w/agent-garrett/releases/latest">Latest GitHub release ↗</a></div>
+      </div>
+    </section>
+  </main>
+  <footer><a href="https://github.com/gary23w/agent-garrett/issues">Report an installation issue</a><a href="https://agent.garrettstimpson.ca/privacy">Privacy</a><a href="#title">Back to top ↑</a></footer>
+  <script>
+    const ua = navigator.userAgent
+    const mobile = /iPhone|iPad|iPod|Android|CrOS/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+    const section = mobile ? 'mobile' : /Windows/.test(ua) ? 'windows' : /Mac OS/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'mobile'
+    function highlight() {
+      const selected = document.querySelector('nav a[href="#' + section + '"]')
+      for (const a of document.querySelectorAll('nav a')) {
+        a.removeAttribute('aria-current')
+        if (location.hash === a.hash) a.setAttribute('aria-current', 'location')
+      }
+      if (!document.querySelector('nav [aria-current]')) selected.classList.add('primary')
+      else selected.classList.remove('primary')
+    }
+    highlight()
+    window.addEventListener('hashchange', highlight)
+    if (navigator.clipboard) for (const block of document.querySelectorAll('.command')) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = 'Copy'
+      button.setAttribute('aria-live','polite')
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(block.querySelector('code').textContent)
+          button.textContent = 'Copied'
+        } catch { button.textContent = 'Select text to copy' }
+        setTimeout(() => { button.textContent = 'Copy' }, 2400)
+      })
+      block.append(button)
+    }
+  </script>
+</body>
+</html>

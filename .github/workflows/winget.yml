@@ -1,0 +1,80 @@
+name: Test WinGet installation
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      MANIFEST: packaging/dist/templates/winget
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare WinGet on a clean ARM runner
+        if: matrix.os == 'windows-11-arm'
+        shell: powershell
+        run: |
+          if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            $base = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
+            $app = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+            $deps = 'DesktopAppInstaller_Dependencies.zip'
+            curl.exe -fsSL --retry 3 "$base/$app" -o $app
+            if ($LASTEXITCODE) { throw 'App Installer download failed' }
+            curl.exe -fsSL --retry 3 "$base/$deps" -o $deps
+            if ($LASTEXITCODE) { throw 'Dependency download failed' }
+            if ((Get-FileHash $app).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') { throw 'App Installer digest mismatch' }
+            if ((Get-FileHash $deps).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0') { throw 'Dependency digest mismatch' }
+            Expand-Archive -LiteralPath $deps -DestinationPath dependencies
+            $packages = (Get-ChildItem -LiteralPath 'dependencies\arm64' -File -Filter '*.appx').FullName
+            Add-AppxPackage -Path $app -DependencyPath $packages
+            "$env:LOCALAPPDATA\Microsoft\WindowsApps" >> $env:GITHUB_PATH
+          }
+      - name: Test the manifest in a clean Windows VM
+        shell: pwsh
+        run: |
+          winget --version
+          winget validate --manifest $env:MANIFEST --disable-interactivity
+          if ($LASTEXITCODE) { throw 'Invalid manifest' }
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw 'Local manifest support unavailable' }
+      - name: Check the download via the manifest
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'packages'
+          winget download --manifest $env:MANIFEST --skip-dependencies --download-directory $dest --disable-interactivity --accept-source-agreements
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          $file = @(Get-ChildItem -LiteralPath $dest -Filter '*.exe' -File)
+          if ($file.Count -ne 1) { throw 'Expected one installer' }
+          $cpu = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'x64' }
+          $digest = (Get-FileHash -LiteralPath $file[0].FullName).Hash
+          if (!(Select-String -LiteralPath 'packaging/dist/checksums.txt' -Pattern "^$digest  Agent-Garrett-1[.]1[.]51-windows-$cpu-setup[.]exe$" -Quiet)) { throw 'Wrong installer' }
+      # Server editions can display a modal dialog on untrusted local manifests.
+      # Use the Windows client for the end-to-end test. Both installers are
+      # independently tested in installers.yml.
+      - name: Install using WinGet
+        if: matrix.os == 'windows-11-arm'
+        timeout-minutes: 3
+        run: |
+          winget install --manifest $env:MANIFEST --dependency-source winget --silent --disable-interactivity --accept-source-agreements
+          if ($LASTEXITCODE) { throw 'Install failed' }
+      - name: Verify the installed app
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\AgentGarrett\garrett.exe"
+          python packaging/dist/smoke-managed.py $exe 1.1.51
+          if ($LASTEXITCODE) { throw 'Launch failed' }
+      - name: Remove using WinGet
+        if: matrix.os == 'windows-11-arm'
+        timeout-minutes: 3
+        run: |
+          $exe = "$env:LOCALAPPDATA\Programs\AgentGarrett\garrett.exe"
+          winget uninstall --manifest $env:MANIFEST --silent --disable-interactivity --accept-source-agreements
+          if (($LASTEXITCODE -ne 0) -or (Test-Path -LiteralPath $exe)) { throw 'Uninstall failed' }
