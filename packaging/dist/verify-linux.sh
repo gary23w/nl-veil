@@ -21,7 +21,7 @@ done < packaging/dist/checksums.txt
 sudo apt-get update -q
 sudo apt-get install -qy libarchive-tools squashfs-tools xvfb xauth x11-utils "$files"/agent-garrett_*.deb
 python3 packaging/dist/test-linux.py "$cpu" "$files"
-python3 packaging/dist/smoke-managed.py /usr/bin/agent-garrett "$version"
+python3 packaging/dist/test-coexistence.py /usr/bin/agent-garrett "$files/Agent-Garrett-$version-$cpu.AppImage" "$version"
 export HOME="$RUNNER_TEMP/clean home"
 mkdir -p "$HOME/.local/share/garrett/data"
 echo "local history" > "$HOME/.local/share/garrett/data/state-test"

@@ -1,5 +1,5 @@
 # Run on a fresh Windows runner using an isolated install path and synthetic data.
-param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Version)
+param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$Version, [string]$OtherLauncher)
 $ErrorActionPreference = 'Stop'
 $base = Join-Path $env:RUNNER_TEMP ('Agent Garrett test ' + [Guid]::NewGuid().ToString('N'))
 function Invoke-TestInstaller([string]$File, [string[]]$Switches) {
@@ -17,12 +17,19 @@ foreach ($step in @('install', 'repair', 'reinstall')) {
     if ((& $exe --build-version) -ne $Version -or $LASTEXITCODE -ne 0) { throw "Wrong version after $step" }
     if (-not (Test-Path -LiteralPath $neuron) -or (Test-Path -LiteralPath "$base\veil-install.txt")) { throw "Invalid layout after $step" }
     if ($step -eq 'install') {
-        python "$PSScriptRoot/smoke-managed.py" $exe $Version
+        if ($OtherLauncher) {
+            python "$PSScriptRoot/test-coexistence.py" $exe $OtherLauncher $Version
+        } else {
+            python "$PSScriptRoot/smoke-managed.py" $exe $Version
+        }
         if ($LASTEXITCODE) { throw 'Installed app failed to launch' }
         New-Item -ItemType Directory -Path "$base\data" -Force | Out-Null
         Set-Content -LiteralPath $sentinel -Value $ok
     }
     if ((Get-Content -LiteralPath $sentinel) -ne $ok) { throw "Data changed after $step" }
+    if ($OtherLauncher -and (!(Test-Path -LiteralPath "$base\data\auth.sqlite") -or !(Test-Path -LiteralPath $OtherLauncher))) {
+        throw "Profile or second install missing after $step"
+    }
     if ($step -ne 'install') {
         # Inno may allocate a different uninstaller number during a rapid reinstall.
         $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A5B0F04F-B3A5-4E11-AE75-E9AEFA19450C}_is1'

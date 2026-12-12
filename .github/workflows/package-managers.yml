@@ -1,6 +1,11 @@
 name: Package manager tests
 on:
   workflow_dispatch:
+    inputs:
+      published:
+        description: Test the public tap and bucket alongside the published desktop installers
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
       - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2
         if: runner.os == 'Linux'
       - name: Install the staged formula and test both components
+        if: ${{ !inputs.published }}
         run: |
           # tap-new makes a private commit on the disposable runner.
           git config --global user.name 'Package test'
@@ -34,6 +40,35 @@ jobs:
           brew test local/garrett-tests/agent-garrett
           python3 packaging/dist/smoke-managed.py "$(command -v agent-garrett)" "$(python3 -c 'import json; print(json.load(open("packaging/dist/inputs.json"))["version"])')"
           brew uninstall agent-garrett
+      - name: Compare the public Homebrew install with the native package
+        if: inputs.published
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("packaging/dist/inputs.json"))["version"])')
+          brew tap gary23w/tap
+          cmp packaging/dist/agent-garrett.rb "$(brew --repository gary23w/tap)/Formula/agent-garrett.rb"
+          brew install gary23w/tap/agent-garrett
+          brew test gary23w/tap/agent-garrett
+          if [ "$RUNNER_OS" = macOS ]; then
+            file="Agent-Garrett-$version-universal-macos.zip"
+            launcher="Agent Garrett.app/Contents/MacOS/AgentGarrett"
+          else
+            file="Agent-Garrett-$version-$(uname -m).AppImage"
+            launcher="./$file"
+          fi
+          curl --retry 3 -fsSL "https://github.com/gary23w/agent-garrett/releases/download/v$version/$file" -o "$file"
+          awk -v f="$file" '$2 == f' packaging/dist/checksums.txt | shasum -a 256 --check
+          if [ "$RUNNER_OS" = macOS ]; then
+            ditto -x -k "$file" .
+            codesign --verify --deep --strict "Agent Garrett.app"
+          else
+            chmod +x "$file"
+          fi
+          python3 packaging/dist/test-coexistence.py "$(command -v agent-garrett)" "$launcher" "$version"
+          brew uninstall agent-garrett
+          test "$("$launcher" --build-version)" = "$version" || exit 1
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
   scoop:
     strategy:
       fail-fast: false
@@ -53,6 +88,8 @@ jobs:
           persist-credentials: false
       - name: Verify Scoop install, persistence and removal
         shell: pwsh
+        env:
+          PUBLISHED: ${{ inputs.published }}
         run: |
           $env:SCOOP = Join-Path $PWD 'test-scoop'
           $env:SCOOP_CONFIG = Join-Path $env:SCOOP 'config'
@@ -62,10 +99,18 @@ jobs:
           $env:PATH = "$env:SCOOP\shims;$env:PATH"
           $manifest = Resolve-Path packaging/dist/agent-garrett.json
           $version = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).version
+          $target = $manifest.Path
+          if ($env:PUBLISHED -eq 'true') {
+            & $scoop bucket add agent-garrett https://github.com/gary23w/scoop-agent-garrett
+            $target = 'agent-garrett/agent-garrett'
+            $bucket = Join-Path $env:SCOOP 'buckets/agent-garrett/bucket/agent-garrett.json'
+            $local = (Get-Content -LiteralPath $manifest -Raw).Replace("`r", "")
+            if ((Get-Content -LiteralPath $bucket -Raw).Replace("`r", "") -cne $local) { throw 'Bucket manifest mismatch' }
+          }
           $app = "$env:SCOOP\apps\agent-garrett\current"
           $testData = "$app\data\state-test"
           foreach ($install in 1,2) {
-            & $scoop install "$manifest"
+            & $scoop install $target
             if (!(Test-Path "$app\bin\neuron.exe") -or (Test-Path "$app\veil-install.txt")) { throw 'Bad Scoop payload' }
             $expected = if ($env:RUNNER_ARCH -eq 'ARM64') { 0xAA64 } else { 0x8664 }
             foreach ($path in @("$app\garrett.exe", "$app\bin\neuron.exe")) {
@@ -76,6 +121,16 @@ jobs:
             if ((& agent-garrett --build-version) -ne $version) { throw 'Scoop shim failed' }
             if ($install -eq 1) {
               'saved data' | Set-Content -LiteralPath $testData
+              if ($env:PUBLISHED -eq 'true') {
+                $cpu = if ($env:RUNNER_ARCH -eq 'ARM64') { 'arm64' } else { 'x64' }
+                $name = "Agent-Garrett-$version-windows-$cpu-setup.exe"
+                $file = Join-Path $env:RUNNER_TEMP $name
+                Invoke-WebRequest -Uri "https://github.com/gary23w/agent-garrett/releases/download/v$version/$name" -OutFile $file
+                $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+                if ("$hash  $name" -notin (Get-Content -LiteralPath packaging/dist/checksums.txt)) { throw 'Setup hash mismatch' }
+                & ./packaging/dist/test-setup.ps1 -Installer $file -Version $version -OtherLauncher "$app\garrett.exe"
+                if ((& agent-garrett --build-version) -ne $version) { throw 'Setup removed Scoop' }
+              }
               python packaging/dist/smoke-managed.py "$app\garrett.exe" $version
               if ($LASTEXITCODE) { throw 'Scoop launch failed' }
             } elseif ((Get-Content -LiteralPath $testData) -ne 'saved data') { throw 'Profile lost' }

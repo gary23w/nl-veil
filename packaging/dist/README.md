@@ -10,7 +10,16 @@ These sources package Agent Garrett 1.1.51. The Microsoft Store package has its 
 4. Build Linux formats with `python3 packaging/dist/linux.py ARCH ARCHIVE RUNTIME OUTPUT`. Pass the native bundle, matching AppImage Type 2 runtime and a new output directory. The builder uses dpkg-deb, rpmbuild, bsdtar, readelf, zstd and mksquashfs. It checks architecture, ABI and input hashes. Use the Flatpak workflow once the tarballs have been published.
 5. Update URLs, versions and hashes in the package templates, the Scoop manifest and the Homebrew formula. Keep the corresponding public tap and bucket in sync after the install tests pass. Nix uses a filesystem environment to preserve the original ELF layout. Arch metadata comes from `makepkg --printsrcinfo`.
 6. Add new files to a release without replacing a previously published digest. Verify the server-side SHA-256 values before linking to the files in the release notes and download page. Keep the desktop and script checksum files in sync.
-7. Run the package-specific jobs and **Verify published downloads**. The migration job uses an empty profile initialized by the pinned 1.1.43 executable. The Linux tests check all five native formats on each CPU. UI, store certification, real accounts and live user histories require separate checks.
+7. Run the package-specific jobs and **Verify published downloads**. The migration job uses a disposable profile initialized by the pinned 1.1.43 executable. The Linux tests check all five native formats on each CPU and try concurrent DEB and AppImage launches. UI, store certification, real accounts and live user histories require separate checks.
+
+## Test switching installers
+
+After publishing, run **Package manager tests** with the **published** input selected. The job checks the live tap and bucket against the reviewed manifests, verifies the companion download and tests each pair on fresh x64 and ARM64 runners.
+
+* Homebrew shares the default profile with the Mac app or Linux AppImage. Each copy must decline to start a second server on that profile while the other remains healthy. Both must be able to reopen the saved database once the other closes.
+* Windows Setup and Scoop each use their own profile and can run on separate test ports. The job also points both at one synthetic profile to check writer exclusion, repairs and removes Setup, then reinstalls Scoop and checks for saved data.
+
+All server tests bind to loopback and use temporary data. The tests only check local startup, state and database integrity. They do not sign in or make billable AI calls.
 
 ## Snap Store candidates
 
