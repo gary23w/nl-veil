@@ -58,8 +58,18 @@ agent-garrett</code></div>
     <section id="linux" class="platform">
       <div><h2>Linux</h2><p>OpenGL with X11 or XWayland. Native packages require glibc 2.35 or later. Flatpak uses its own runtime.</p></div>
       <div>
-        <a class="primary" href="https://github.com/gary23w/agent-garrett-linux#install">Set up APT, DNF or Zypper ↗</a>
-        <p>Use the signed repository to install and update <code>agent-garrett</code> with your system package manager. For a single download, choose a file below.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/gary23w/agent-garrett-linux#install">Set up a signed repository ↗</a>
+          <a class="choice" href="https://gary23w.github.io/agent-garrett-linux/agent-garrett.flatpakref">Install with Flatpak ↓</a>
+        </div>
+        <p>Get updates through APT, DNF, Zypper, pacman or Flatpak. For a single download, choose a standalone file below.</p>
+        <details>
+          <summary>Install Flatpak with updates</summary>
+          <p>Open the downloaded reference in your software center or use this command. The app comes from the publisher and uses the Freedesktop runtime from Flathub.</p>
+          <div class="command"><code>flatpak install --user --from https://gary23w.github.io/agent-garrett-linux/agent-garrett.flatpakref &amp;&amp;
+flatpak run io.github.gary23w.AgentGarrett</code></div>
+          <p>Already installed a standalone Flatpak? Follow the <a href="https://github.com/gary23w/agent-garrett-linux#flatpak">switching instructions</a> to keep your profile.</p>
+        </details>
         <table aria-label="Linux downloads by CPU">
           <thead><tr><th scope="col">System or format</th><th scope="col">x64</th><th scope="col">ARM64</th></tr></thead>
           <tbody>

@@ -1,6 +1,11 @@
 name: Build and test Flatpak
 on:
   workflow_dispatch:
+    inputs:
+      published:
+        description: Test the public Flatpak reference and signed updates
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,14 +21,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build a standalone bundle
+      - name: Install test dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y flatpak dbus-x11
-          bash packaging/dist/flatpak.sh
+      - name: Build a standalone bundle
+        if: ${{ !inputs.published }}
+        run: bash packaging/dist/flatpak.sh
       - name: Verify install, launch and reinstall
+        env:
+          PUBLISHED: ${{ inputs.published }}
         run: dbus-run-session -- bash packaging/dist/test-flatpak.sh
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.published }}
         with:
           name: flatpak-${{ matrix.os }}
           path: packaging/dist/output/*.flatpak

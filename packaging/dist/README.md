@@ -16,7 +16,9 @@ These sources package Agent Garrett 1.1.51. The Microsoft Store package has its 
 
 RPM revision 2 uses the libraries provided by Fedora and openSUSE. To stage an RPM metadata update from verified public tarballs, run **Test distribution packages** with **rebuild_rpms** selected. The output is unsigned. Sign it outside CI, verify both architectures and publish new filenames and signed checksums. Keep earlier release assets intact. Refresh the download URLs, verification file digests, RPM release numbers and test inputs together.
 
-The [APT and RPM repository](https://github.com/gary23w/agent-garrett-linux) publishes signed indexes with the same four verified artifacts as the desktop release. The Linux signing key fingerprint is `E6A2 1C1C F0EB AA4E 35ED 1F69 12B6 DBA0 30A6 9177`. Never put the private key in a repository, package or workflow. Run **Test distribution packages** with **repositories_only** selected to exercise installation by name on Ubuntu, Debian, Fedora and openSUSE.
+The [Linux repositories](https://github.com/gary23w/agent-garrett-linux) publish signed APT, RPM, pacman and Flatpak indexes. The Linux signing key fingerprint is `E6A2 1C1C F0EB AA4E 35ED 1F69 12B6 DBA0 30A6 9177`. Never put the private key in a repository, package or workflow.
+
+Run **Test distribution packages** with **repositories_only** selected to exercise installation by name on Ubuntu, Debian, Fedora, openSUSE and Arch. Run **Build and test Flatpak** with **published** selected to switch the standalone bundle to the signed repository and test update checks, removal and reinstallation. Keep the signed Flatpak commits, public reference and tested release inputs in sync.
 
 ## Test switching installers
 

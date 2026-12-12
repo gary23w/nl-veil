@@ -8,7 +8,24 @@ get_verified() {
   echo "$2  $1" | sha256sum -c -
 }
 
-if command -v apt-get >/dev/null; then
+if command -v pacman >/dev/null; then
+  pacman -Syu --noconfirm --needed python
+  get_verified agent-garrett-linux.asc 526d046a6a3aeaa0b941f50b76fa3112274544527edeb7a701f6b1054ad435c3
+  # The official base container ships the Arch keyring without a local owner key.
+  pacman-key --init
+  pacman-key --add agent-garrett-linux.asc
+  pacman-key --lsign-key E6A21C1CF0EBAA4E35ED1F6912B6DBA030A69177
+  cat >> /etc/pacman.conf <<'REPO'
+
+[agent-garrett]
+SigLevel = Required
+Server = https://gary23w.github.io/agent-garrett-linux/arch/$arch
+REPO
+  pacman -Syu --noconfirm
+  pacman -Si agent-garrett/agent-garrett-bin
+  install_cmd=(pacman -S --noconfirm agent-garrett/agent-garrett-bin)
+  remove_cmd=(pacman -R --noconfirm agent-garrett-bin)
+elif command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -qy --no-install-recommends ca-certificates curl python3
@@ -45,7 +62,9 @@ mkdir -p "$profile"
 echo preserved > "$profile/state"
 for cycle in 1 2; do
   "${install_cmd[@]}"
-  if command -v dpkg-query >/dev/null; then
+  if command -v pacman >/dev/null; then
+    test "$(pacman -Q agent-garrett-bin)" = 'agent-garrett-bin 1.1.51-1'
+  elif command -v dpkg-query >/dev/null; then
     test "$(dpkg-query -W -f='${Version} ${Architecture}' agent-garrett)" = "1.1.51 $(dpkg --print-architecture)"
   else
     test "$(rpm -q --queryformat '%{VERSION}-%{RELEASE} %{ARCH}' agent-garrett)" = "1.1.51-2 $(uname -m)"
