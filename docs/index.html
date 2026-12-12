@@ -132,7 +132,10 @@ flatpak run io.github.gary23w.AgentGarrett</code></div>
 ./agent-garrett/bin/agent-garrett</code></div>
         </details>
         <details>
-          <summary>Homebrew and Nix</summary>
+          <summary>AM, AppMan, Homebrew and Nix</summary>
+          <p>The <a href="https://github.com/ivan-hc/AM">AM catalog</a> offers the AppImage for x64 and ARM64. Pick one manager for the <code>agent-garrett</code> command.</p>
+          <p>AM</p><div class="command"><code>am -i agent-garrett</code></div>
+          <p>AppMan</p><div class="command"><code>appman -i agent-garrett</code></div>
           <p>Nix with flakes enabled</p><div class="command"><code>nix profile install 'github:gary23w/agent-garrett?dir=packaging/dist/templates/nix'</code></div>
           <p>Homebrew terminal command</p><div class="command"><code>brew install gary23w/tap/agent-garrett</code></div>
           <p>Homebrew AppImage with an applications menu entry</p><div class="command"><code>brew install --cask gary23w/tap/agent-garrett-desktop</code></div>

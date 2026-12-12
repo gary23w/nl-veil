@@ -47,6 +47,8 @@ Install downloaded system packages using `sudo apt install ./file.deb`, `sudo dn
 
 [Homebrew](https://github.com/gary23w/homebrew-tap/blob/main/Formula/agent-garrett.rb) also supports Linux x86-64 and ARM64. Use `brew install gary23w/tap/agent-garrett` for the terminal command or `brew install --cask gary23w/tap/agent-garrett-desktop` for the AppImage with an applications menu entry.
 
+For the [AM catalog](https://github.com/ivan-hc/AM), run `am -i agent-garrett` or `appman -i agent-garrett` on x86-64 or ARM64. Other package managers may also provide the `agent-garrett` command. Use one manager for routine updates.
+
 For Nix with flakes enabled, run `nix profile install 'github:gary23w/agent-garrett?dir=packaging/dist/templates/nix'`.
 
 For Flatpak updates, open the [publisher’s Flatpak reference](https://gary23w.github.io/agent-garrett-linux/agent-garrett.flatpakref) or follow the [install and migration instructions](https://github.com/gary23w/agent-garrett-linux#flatpak). To install a standalone Flatpak, run `flatpak install --user ./file.flatpak` with its actual filename. Launch with `flatpak run io.github.gary23w.AgentGarrett`. This sandbox has a separate profile and limited access to host files and tools.

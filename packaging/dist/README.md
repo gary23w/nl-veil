@@ -32,6 +32,10 @@ After publishing, run **Package manager tests** with the **published** input sel
 
 All server tests bind to loopback and use temporary data. The tests only check local startup, state and database integrity. They do not sign in or make billable AI calls.
 
+## AM catalog tests
+
+The AM tests fetch each published AppImage recipe and verify the recipe and selected download before execution in an empty container. Review upstream changes before updating the recipe digests. The tests cover the catalog script, launcher, update check and removal. They do not run the interactive package manager.
+
 ## Snap Store candidates
 
 Run **Build Snap Store candidates** to create native amd64 and arm64 snaps. Supply the successful build run ID to **Test Snap Store candidates** to verify strict confinement, the app version, loopback health, isolated state and removal on fresh Ubuntu runners. The tests use `snap try` on the extracted package and leave the user’s machine untouched. Neither job uploads to a store. Publish the verified binaries from a registered publisher account.
