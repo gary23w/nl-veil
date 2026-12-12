@@ -39,6 +39,7 @@ const garrett_model = @import("config/garrett_model.zig"); // the relay every tu
 const garrett_account = @import("config/garrett_account.zig"); // the signed-in account: plan, credits, usage
 const garrett_connection = @import("config/garrett_connection.zig"); // the connection the Settings card reads and changes
 const garrett_sentinel = @import("config/garrett_sentinel.zig"); // Sentinel for the account: status and the install command
+const sentinel_local = @import("config/sentinel_local.zig"); // the sentinel this app runs here: the switch, its cases, the judge
 const cftools = @import("worker/cftools.zig"); // isLoopbackRoot — the NL_CF_API_ROOT gate
 const cf_r2 = @import("config/cf_r2.zig");
 const cf_tunnel = @import("config/cf_tunnel.zig");
@@ -692,6 +693,7 @@ pub fn main(init: std.process.Init) !void {
     log.info("plugins: {d} loaded, {d} themes in workspace", .{ plug_registry.count(), plug_registry.themes.count });
 
     cf_tunnel.configure(init.environ_map, cli_port);
+    sentinel_local.configure(init.environ_map);
 
     // ---- TRAINING-SET CAPTURE ("build dataset") ----
     // Inert until a set is opened. Configured here so the sets root exists before the first turn,
@@ -782,6 +784,7 @@ pub fn main(init: std.process.Init) !void {
     }, &app);
     defer {
         cf_tunnel.shutdown(&app); // the public URL first: it must not outlive the server it fronts
+        sentinel_local.shutdown(&app); // the sentinel child, and the programs it paused are let continue
         server.stop();
         server.deinit();
     }
@@ -855,6 +858,9 @@ pub fn main(init: std.process.Init) !void {
     router.delete("/api/v1/garrett/connection", garrett_connection.disconnect, .{});
     router.get("/api/v1/garrett/sentinel", garrett_sentinel.status, .{});
     router.post("/api/v1/garrett/sentinel/install", garrett_sentinel.install, .{});
+    router.get("/api/v1/garrett/sentinel/local", sentinel_local.status, .{});
+    router.post("/api/v1/garrett/sentinel/local", sentinel_local.set, .{});
+    router.post("/api/v1/garrett/sentinel/local/decide", sentinel_local.decide, .{});
     router.get("/api/v1/oauth/garrett/callback", garrett_oauth.callback, .{});
     router.post("/api/v1/oauth/cloudflare/start", cf_oauth.start, .{});
     router.get("/api/v1/oauth/cloudflare/callback", cf_oauth.callback, .{});
@@ -991,6 +997,7 @@ pub fn main(init: std.process.Init) !void {
         break :blk false;
     };
     cf_tunnel.bootAsync(&app, tunnel_forced or tunnel_env);
+    sentinel_local.bootAsync(&app);
     // ---- SERVER-ONLY: today's behaviour, unchanged. listen() blocks main until the process is stopped. ----
     if (!desktop_mode or !HAS_GUI) return server.listen();
 
@@ -1031,6 +1038,7 @@ pub fn main(init: std.process.Init) !void {
     // The Cloudflare tunnel's connector first, so the public URL never fronts a server that is gone. On macOS and
     // Linux nothing else ends it when this process exits: the kill-on-close job above is Windows-only.
     cf_tunnel.shutdown(&app);
+    sentinel_local.shutdown(&app); // the sentinel child: nothing else ends it on macOS and Linux
     server.stop(); // wake the listen thread so it unwinds instead of holding the port
     // Then exit outright rather than returning: main's `defer server.deinit()` would race the listen thread
     // that is still unwinding, and the job object (Windows) reaps the descendants on process exit anyway.
@@ -2120,6 +2128,7 @@ const ROUTE_MODS = [_]struct { alias: []const u8, src: []const u8 }{
     .{ .alias = "garrett_account", .src = @embedFile("config/garrett_account.zig") },
     .{ .alias = "garrett_connection", .src = @embedFile("config/garrett_connection.zig") },
     .{ .alias = "garrett_sentinel", .src = @embedFile("config/garrett_sentinel.zig") },
+    .{ .alias = "sentinel_local", .src = @embedFile("config/sentinel_local.zig") },
     .{ .alias = "garrett_chats", .src = @embedFile("config/garrett_chats.zig") },
     .{ .alias = "garrett_model", .src = @embedFile("config/garrett_model.zig") },
     .{ .alias = "cf_r2", .src = @embedFile("config/cf_r2.zig") },

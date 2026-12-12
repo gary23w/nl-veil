@@ -353,6 +353,24 @@ pub fn garrettSentinel(io: Io, gpa: std.mem.Allocator, port: u16, token: []const
     return httpReq(io, gpa, "GET", port, "/api/v1/garrett/sentinel", token, null, 70);
 }
 
+/// GET /api/v1/garrett/sentinel/local: the sentinel this app runs on this computer, and its latest cases.
+pub fn sentinelLocal(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8) ?Resp {
+    log.trace("netcli.sentinelLocal port={d}", .{port});
+    return httpReqTries(io, gpa, "GET", port, "/api/v1/garrett/sentinel/local", token, null, 40, 1);
+}
+
+/// POST /api/v1/garrett/sentinel/local: the switch, the mode or the judge. The server may stop a child first.
+pub fn sentinelLocalSet(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body: []const u8) ?Resp {
+    log.trace("netcli.sentinelLocalSet port={d}", .{port});
+    return httpReq(io, gpa, "POST", port, "/api/v1/garrett/sentinel/local", token, body, 70);
+}
+
+/// POST /api/v1/garrett/sentinel/local/decide: the owner's word on a case.
+pub fn sentinelLocalDecide(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body: []const u8) ?Resp {
+    log.trace("netcli.sentinelLocalDecide port={d}", .{port});
+    return httpReq(io, gpa, "POST", port, "/api/v1/garrett/sentinel/local/decide", token, body, 40);
+}
+
 /// POST /api/v1/garrett/sentinel/install: a one-hour install command, with the owner's consent.
 pub fn garrettSentinelInstall(io: Io, gpa: std.mem.Allocator, port: u16, token: []const u8, body: []const u8) ?Resp {
     log.trace("netcli.garrettSentinelInstall port={d}", .{port});

@@ -316,6 +316,112 @@ pub const SentinelRun = struct {
     }
 };
 
+// The sentinel this app runs on this computer (the local server's config/sentinel_local.zig). The choices are
+// the three its agent takes without a service; the judge is this app.
+pub const local_modes = [_]SentinelMode{
+    .{ .id = "pause", .label = "Pause it and ask me", .about = "The sentinel freezes the program and everything it started. It stays frozen until you end it or let it continue here, or until the sentinel is turned off. Freezing is reversible." },
+    .{ .id = "kill", .label = "End it at once", .about = "The sentinel ends the program and everything it started at once. This cannot be undone: a false alarm ends a legitimate program." },
+    .{ .id = "report", .label = "Only report it", .about = "The sentinel only lists it here. Nothing is paused or stopped." },
+};
+pub const local_about = "This app runs the sentinel agent as its own program, as you. It watches the programs you can see and keeps its cases here. Closing the app stops it and lets anything it paused continue.";
+pub const local_consent = "I own or manage this computer, and I authorize the sentinel to watch its running programs and connections and to act as chosen above.";
+pub const local_judge = "Let the model judge a paused program";
+pub const local_judge_about = "The model this app's chats use reads the case. It ends the program only when it is highly confident; otherwise the program stays paused until you decide here. It never lets a paused program continue.";
+
+/// The sentinel on this computer, as the local server reports it (GET /api/v1/garrett/sentinel/local).
+pub const LocalSentinel = struct {
+    pub const ROWS = 8;
+    pub const Row = struct {
+        at: i64 = 0,
+        paused: bool = false,
+        key: Text(32) = .{},
+        name: Text(48) = .{},
+        level: Text(12) = .{},
+        verdict: Text(8) = .{},
+        by: Text(8) = .{},
+        signals: Text(120) = .{},
+        summary: Text(200) = .{},
+
+        /// Whether the program is frozen and nobody has ended it or let it continue: the owner's to decide.
+        pub fn waiting(r: *const Row) bool {
+            const v = r.verdict.str();
+            return r.paused and !std.mem.eql(u8, v, "stop") and !std.mem.eql(u8, v, "release") and !std.mem.eql(u8, v, "trust");
+        }
+    };
+    read: bool = false,
+    found: bool = false,
+    running: bool = false,
+    want_on: bool = false,
+    judge: bool = false,
+    model_ready: bool = false,
+    mode: Text(8) = .{},
+    version: Text(24) = .{},
+    err: Text(200) = .{},
+    judge_err: Text(200) = .{},
+    rows: [ROWS]Row = [_]Row{.{}} ** ROWS,
+    n: usize = 0,
+
+    const WireCase = struct { at: i64 = 0, paused: bool = false, key: []const u8 = "", name: []const u8 = "", level: []const u8 = "", verdict: []const u8 = "", by: []const u8 = "", summary: []const u8 = "", signals: []const []const u8 = &.{} };
+    const Wire = struct { ok: bool = false, found: bool = false, running: bool = false, want_on: bool = false, judge: bool = false, model_ready: bool = false, mode: []const u8 = "", version: []const u8 = "", err: []const u8 = "", judge_err: []const u8 = "", cases: []const WireCase = &.{} };
+
+    /// The newest ROWS cases are kept, as the server lists them (newest first).
+    pub fn parse(gpa: std.mem.Allocator, body: []const u8) LocalSentinel {
+        const p = std.json.parseFromSlice(Wire, gpa, body, .{ .ignore_unknown_fields = true }) catch return .{};
+        defer p.deinit();
+        const w = p.value;
+        if (!w.ok) return .{};
+        var s: LocalSentinel = .{ .read = true, .found = w.found, .running = w.running, .want_on = w.want_on, .judge = w.judge, .model_ready = w.model_ready };
+        s.mode.set(w.mode);
+        s.version.set(w.version);
+        s.err.set(w.err);
+        s.judge_err.set(w.judge_err);
+        for (w.cases) |c| {
+            if (s.n == ROWS) break;
+            if (c.key.len != 32) continue;
+            const r = &s.rows[s.n];
+            r.* = .{ .at = c.at, .paused = c.paused };
+            r.key.set(c.key);
+            r.name.set(c.name);
+            r.level.set(c.level);
+            r.verdict.set(c.verdict);
+            r.by.set(c.by);
+            r.summary.set(c.summary);
+            var sig: [120]u8 = undefined;
+            var n: usize = 0;
+            for (c.signals) |id| {
+                const sep: []const u8 = if (n > 0) ", " else "";
+                if (n + sep.len + id.len > sig.len) break;
+                @memcpy(sig[n..][0..sep.len], sep);
+                @memcpy(sig[n + sep.len ..][0..id.len], id);
+                n += sep.len + id.len;
+            }
+            r.signals.set(sig[0..n]);
+            s.n += 1;
+        }
+        return s;
+    }
+};
+
+test "the sentinel on this computer parses, with its newest cases and who is waiting on the owner" {
+    const a = std.testing.allocator;
+    const k = "0123456789abcdef0123456789abcdef";
+    const s = LocalSentinel.parse(a, "{\"ok\":true,\"found\":true,\"running\":true,\"want_on\":true,\"judge\":true,\"model_ready\":true,\"mode\":\"pause\",\"bin\":\"/usr/lib/garrett/garrett-agent\",\"version\":\"1.9.3\",\"err\":\"\",\"judge_err\":\"\",\"cases\":[" ++
+        "{\"at\":120,\"paused\":true,\"key\":\"" ++ k ++ "\",\"level\":\"hostile\",\"name\":\"sh\",\"path\":\"/bin/sh\",\"parent\":\"nginx\",\"signals\":[\"web_shell\",\"download_and_run\"],\"verdict\":\"hold\",\"by\":\"judge\",\"confidence\":\"low\",\"summary\":\"Unclear.\"}," ++
+        "{\"at\":110,\"paused\":true,\"key\":\"" ++ k ++ "\",\"name\":\"x\",\"signals\":[],\"verdict\":\"release\",\"by\":\"owner\"}," ++
+        "{\"at\":100,\"paused\":false,\"key\":\"short\",\"name\":\"y\"}]}");
+    try std.testing.expect(s.read and s.found and s.running and s.want_on and s.judge and s.model_ready);
+    try std.testing.expectEqualStrings("pause", s.mode.str());
+    try std.testing.expectEqualStrings("1.9.3", s.version.str());
+    try std.testing.expectEqual(@as(usize, 2), s.n);
+    try std.testing.expectEqualStrings("web_shell, download_and_run", s.rows[0].signals.str());
+    try std.testing.expectEqualStrings("Unclear.", s.rows[0].summary.str());
+    try std.testing.expect(s.rows[0].waiting());
+    try std.testing.expect(!s.rows[1].waiting());
+    try std.testing.expect(!LocalSentinel.parse(a, "not json").read);
+    try std.testing.expect(!LocalSentinel.parse(a, "{\"ok\":false,\"err\":\"unauthorized\"}").read);
+    try std.testing.expectEqualStrings("pause", local_modes[0].id);
+}
+
 /// The local server's answer to an install request (POST /api/v1/garrett/sentinel/install).
 pub const SentinelInstall = struct {
     ok: bool = false,

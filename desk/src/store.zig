@@ -24,7 +24,7 @@ const SpinLock = struct {
 
 pub const Tab = enum { dashboard, chat, swarm, hub, scheduled, settings }; // deploy = the Swarm tab's inner form
 
-pub const CmdKind = enum { none, select, say, set_goal, stop, deploy, delete, open_folder, refresh_now, open_file, sched_create, sched_update, sched_toggle, sched_delete, sched_run, oauth_cf_login, oauth_cf_logout, open_url, dataset_start, dataset_stop, cf_tunnel_on, cf_tunnel_off, lineage_accept, lineage_reject, garrett_deploy, garrett_connect, garrett_login, garrett_account, garrett_setting, garrett_new_chat, garrett_billing, garrett_sentinel, garrett_sentinel_install, garrett_remove };
+pub const CmdKind = enum { none, select, say, set_goal, stop, deploy, delete, open_folder, refresh_now, open_file, sched_create, sched_update, sched_toggle, sched_delete, sched_run, oauth_cf_login, oauth_cf_logout, open_url, dataset_start, dataset_stop, cf_tunnel_on, cf_tunnel_off, lineage_accept, lineage_reject, garrett_deploy, garrett_connect, garrett_login, garrett_account, garrett_setting, garrett_new_chat, garrett_billing, garrett_sentinel, garrett_sentinel_install, sentinel_local, sentinel_local_set, sentinel_local_decide, garrett_remove };
 
 /// A UI→poller command. Fixed-size, copied by value into the ring, so no cross-thread allocation.
 pub const Command = struct {
@@ -1330,6 +1330,8 @@ pub const Store = struct {
     garrett_acct: garrett_account.Account = .{}, // the signed-in account, as last read (poller.refreshAccount)
     garrett_sentinel: garrett_account.Sentinel = .{}, // Sentinel for that account, as last read (poller.refreshSentinel)
     sentinel_run: garrett_account.SentinelRun = .{}, // the last "Protect this computer" press and its outcome
+    local_sentinel: garrett_account.LocalSentinel = .{}, // the sentinel this app runs here, as last read (poller.refreshLocalSentinel)
+    sentinel_watch: bool = false, // Settings raises it every frame it draws that sentinel; the poller reads and lowers it each tick
     garrett_tools: usize = 0,
     garrett_seen: bool = false,
     garrett_deployed: bool = false,

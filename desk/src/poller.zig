@@ -112,6 +112,7 @@ pub const Poller = struct {
     last_gar_s: i64 = 0, // Security tools snapshot throttle (only while connected; 3s while a deploy is in flight, else 20s)
     last_ds_s: i64 = 0, // training-set capture poll throttle (fast while recording so counts climb live)
     last_fam_s: i64 = 0, // family view poll throttle (only while a chat is on screen and NL_FAMILY_VIEW is on)
+    last_sl_s: i64 = 0, // the sentinel on this computer: polled only while Settings draws it (store.sentinel_watch)
     fam_seen: FamSeen = .{}, // the family finish notices' one seen map (poller-local)
     fam_scratch: [store_mod.FAMILY_MAX]store_mod.FamMember = undefined,
     fam_log_scratch: [store_mod.FAMILY_LOG_MAX]store_mod.FamLog = undefined,
@@ -213,6 +214,9 @@ pub const Poller = struct {
                 .garrett_billing => self.doGarrettBilling(c.idStr(), c.textStr()),
                 .garrett_sentinel => self.refreshSentinel(),
                 .garrett_sentinel_install => self.doSentinelInstall(c.idStr()),
+                .sentinel_local => self.refreshLocalSentinel(),
+                .sentinel_local_set => self.doLocalSentinelSet(c.idStr(), c.textStr()),
+                .sentinel_local_decide => self.doLocalSentinelDecide(c.idStr(), c.textStr()),
                 .garrett_remove => self.doGarrett(null),
                 // a "live ↗" on a Cloudflare deploy chip: the URL rides Command.text, the browser opens it
                 .open_url => if (std.mem.startsWith(u8, c.textStr(), "https://")) self.openUrl(c.textStr()),
@@ -816,6 +820,7 @@ pub const Poller = struct {
         // 1c'') THE FAMILY VIEW (NL_FAMILY_VIEW): the ON-SCREEN family only (the chat view raises family_watch each frame
         // it draws), every FAMILY_EVERY_S. Nothing here polls any other family, so their sub-chats still finish silently.
         self.familyTick(online, now_s);
+        self.localSentinelTick(online, now_s);
 
         // 1e) training-set capture — 3s while a set is open so the captured counts visibly climb,
         // 15s otherwise (it is a static "no set recording" the rest of the time).
@@ -1785,6 +1790,80 @@ pub const Poller = struct {
         self.store.pushNotif(if (deploy) "Agent Garrett connected" else "Garrett disconnected", if (warning.len > 0) warning else if (deploy) "Tools discovered. Agent Garrett is on for chat; enable it on each swarm." else "The cloud agent, billing, memory, and API keys are retained in Garrett.", if (warning.len > 0) 2 else 1);
     }
 
+    /// The sentinel on this computer is read only while Settings draws it (sentinel_watch, lowered here every
+    /// tick), every SENTINEL_EVERY_S: its cases and its child's state change without this desk doing anything.
+    fn localSentinelTick(self: *Poller, online: bool, now_s: i64) void {
+        const watched = blk: {
+            self.store.lock();
+            defer self.store.unlock();
+            const w = self.store.sentinel_watch;
+            self.store.sentinel_watch = false;
+            break :blk w;
+        };
+        if (online and watched and now_s - self.last_sl_s >= SENTINEL_EVERY_S) {
+            self.last_sl_s = now_s;
+            self.refreshLocalSentinel();
+        }
+    }
+
+    fn refreshLocalSentinel(self: *Poller) void {
+        var tbuf: [128]u8 = undefined;
+        const tok = self.tokenSnap(&tbuf);
+        const resp = netcli.sentinelLocal(self.io, self.gpa, self.port(), tok) orelse return;
+        defer if (resp.body.len > 0) self.gpa.free(resp.body);
+        if (resp.status != 200) return;
+        const got = garrett_account.LocalSentinel.parse(self.gpa, resp.body);
+        if (!got.read) return;
+        self.store.lock();
+        defer self.store.unlock();
+        self.store.local_sentinel = got;
+    }
+
+    /// What a refused sentinel request says, shown as a notice; then the state is read again either way.
+    fn localSentinelDone(self: *Poller, resp: ?netcli.Resp) void {
+        if (resp) |r| {
+            defer if (r.body.len > 0) self.gpa.free(r.body);
+            var eb: [240]u8 = undefined;
+            const why = valueForKey(r.body, "err", &eb);
+            if (r.status != 200 or why.len > 0) self.store.pushNotif("Sentinel", if (why.len > 0) why else "The sentinel request was refused.", 2);
+        } else self.store.pushNotif("Sentinel", "The local server is not answering yet. Try again in a moment.", 2);
+        self.refreshLocalSentinel();
+    }
+
+    /// One choice made in Settings: `name` is on | mode | judge. Turning it on carries the owner's consent,
+    /// which the screen requires before its button works.
+    fn doLocalSentinelSet(self: *Poller, name: []const u8, value: []const u8) void {
+        const yes = std.mem.eql(u8, value, "true");
+        var bb: [64]u8 = undefined;
+        const body = if (std.mem.eql(u8, name, "on"))
+            (if (yes) "{\"on\":true,\"consent\":true}" else "{\"on\":false}")
+        else if (std.mem.eql(u8, name, "judge"))
+            (if (yes) "{\"judge\":true}" else "{\"judge\":false}")
+        else if (std.mem.eql(u8, name, "mode")) blk: {
+            const mode = for (garrett_account.local_modes) |m| {
+                if (std.mem.eql(u8, m.id, value)) break m.id;
+            } else return;
+            break :blk std.fmt.bufPrint(&bb, "{{\"mode\":\"{s}\"}}", .{mode}) catch return;
+        } else return;
+        var tbuf: [128]u8 = undefined;
+        const tok = self.tokenSnap(&tbuf);
+        self.localSentinelDone(netcli.sentinelLocalSet(self.io, self.gpa, self.port(), tok, body));
+    }
+
+    /// The owner's word on a case: `key` is its id, `action` stop | release | trust.
+    fn doLocalSentinelDecide(self: *Poller, key: []const u8, action: []const u8) void {
+        if (key.len != 32) return;
+        for (key) |c| if (!((c >= '0' and c <= '9') or (c >= 'a' and c <= 'f'))) return;
+        const act: []const u8 = for ([_][]const u8{ "stop", "release", "trust" }) |a| {
+            if (std.mem.eql(u8, a, action)) break a;
+        } else return;
+        var bb: [96]u8 = undefined;
+        const body = std.fmt.bufPrint(&bb, "{{\"key\":\"{s}\",\"action\":\"{s}\"}}", .{ key, act }) catch return;
+        var tbuf: [128]u8 = undefined;
+        const tok = self.tokenSnap(&tbuf);
+        self.localSentinelDone(netcli.sentinelLocalDecide(self.io, self.gpa, self.port(), tok, body));
+    }
+
     /// One tick of the family view: poll when NL_FAMILY_VIEW is on, a chat drew this frame (family_watch, lowered here
     /// every tick), the server is up, and FAMILY_EVERY_S has passed. With the flag off this reads two bools and stops.
     fn familyTick(self: *Poller, online: bool, now_s: i64) void {
@@ -1935,6 +2014,8 @@ pub const Poller = struct {
 
 /// How often the on-screen family is polled. A starting value, not a measurement.
 const FAMILY_EVERY_S: i64 = 3;
+/// How often the sentinel on this computer is read while Settings shows it.
+const SENTINEL_EVERY_S: i64 = 5;
 
 const FamilyReading = struct {
     n: usize,

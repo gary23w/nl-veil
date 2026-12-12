@@ -317,6 +317,7 @@ const Ui = struct {
     sen_consent: bool = false, // the Sentinel consent box; cleared after each "Protect this computer"
     sen_gen: u32 = 0, // the last Sentinel outcome this screen has shown
     sen_seen_at: f64 = 0, // when it first showed it (rl.getTime), for the time the command has left
+    sl_consent: bool = false, // Settings > Agent > the sentinel on this computer: its consent box; cleared on "Turn on"
     dd_rect: t.Rect = .{ .x = 0, .y = 0, .width = 0, .height = 0 },
     dd_scroll: f32 = 0, // scroll offset (rows) for a long dropdown list
     // window chrome
@@ -4093,9 +4094,118 @@ fn drawSentinelRows(store: *Store, x: f32, y0: f32, colw: f32) f32 {
     return y + t.GAP;
 }
 
+/// The sentinel this app runs on this computer: the switch, what it does about a hostile program, the judge,
+/// and its latest cases with the owner's three answers. A press is acted on after the draw, never mid-draw.
+fn drawLocalSentinelRows(store: *Store, x: f32, y0: f32, colw: f32) f32 {
+    const s = blk: {
+        store.lock();
+        defer store.unlock();
+        store.sentinel_watch = true;
+        break :blk store.local_sentinel;
+    };
+    var y = y0;
+    flabel(x, y, "SENTINEL ON THIS COMPUTER");
+    y += 20;
+    if (!s.read) return helpPara("Reading the sentinel on this computer...", x, y, colw) + t.GAP;
+    y = helpPara(garrett_setup.local_about, x, y, colw) + 4;
+    const again = t.z("Check again", .{});
+    if (!s.found) {
+        y = helpPara(if (s.err.len > 0) s.err.str() else "The sentinel program was not found on this computer.", x, y, colw) + t.GAP;
+        if (t.button(.{ .x = x, .y = y, .width = t.btnW(again, t.BTN_MD) + 20, .height = t.BTN_MD }, again, t.blue, true)) store.pushCmd(store_mod.mkCmd(.sentinel_local, "", ""));
+        return y + t.BTN_MD + t.GAP * 2;
+    }
+    y = helpPara(t.z("Sentinel version: {s}. {s}", .{ s.version.str(), if (s.running) "It is running." else if (s.want_on) "It is turned on and not running yet." else "It is turned off." }), x, y, colw);
+    if (s.err.len > 0) y = helpPara(s.err.str(), x, y, colw);
+    y += t.GAP;
+
+    y = helpPara(garrett_setup.sentinel_choice, x, y, colw) + 4;
+    const row_w = @min(colw, 560);
+    var mode: usize = 0;
+    for (garrett_setup.local_modes, 0..) |m, i| {
+        if (std.mem.eql(u8, m.id, s.mode.str())) mode = i;
+    }
+    for (garrett_setup.local_modes, 0..) |m, i| {
+        if (t.checkbox(.{ .x = x, .y = y, .width = row_w, .height = 26 }, m.label, mode == i) and mode != i) store.pushCmd(store_mod.mkCmd(.sentinel_local_set, "mode", m.id));
+        y += 30;
+    }
+    y = helpPara(garrett_setup.local_modes[mode].about, x, y, colw) + t.GAP;
+
+    if (mode == 0) {
+        if (t.checkbox(.{ .x = x, .y = y, .width = row_w, .height = 26 }, garrett_setup.local_judge, s.judge)) store.pushCmd(store_mod.mkCmd(.sentinel_local_set, "judge", if (s.judge) "false" else "true"));
+        y += 30;
+        y = helpPara(garrett_setup.local_judge_about, x, y, colw);
+        if (s.judge and !s.model_ready) y = helpPara("No model is available to judge paused programs.", x, y, colw);
+        if (s.judge and s.judge_err.len > 0) y = helpPara(s.judge_err.str(), x, y, colw);
+        y += t.GAP;
+    }
+
+    if (s.want_on) {
+        const off = t.z("Turn the sentinel off", .{});
+        if (t.button(.{ .x = x, .y = y, .width = t.btnW(off, t.BTN_MD) + 20, .height = t.BTN_MD }, off, t.red, true)) store.pushCmd(store_mod.mkCmd(.sentinel_local_set, "on", "false"));
+    } else {
+        // The consent, word for word, beside its box: it is too long for one checkbox line.
+        if (t.checkbox(.{ .x = x, .y = y, .width = 22, .height = 22 }, t.z("", .{}), ui.sl_consent)) ui.sl_consent = !ui.sl_consent;
+        y = @max(helpPara(garrett_setup.local_consent, x + 30, y + 3, colw - 30), y + 22) + t.GAP;
+        const on = t.z("Turn the sentinel on", .{});
+        if (t.button(.{ .x = x, .y = y, .width = t.btnW(on, t.BTN_MD) + 20, .height = t.BTN_MD }, on, t.green, ui.sl_consent)) {
+            store.pushCmd(store_mod.mkCmd(.sentinel_local_set, "on", "true"));
+            ui.sl_consent = false;
+        }
+    }
+    y += t.BTN_MD + t.GAP * 2;
+
+    flabel(x, y, "CASES");
+    y += 20;
+    if (s.n == 0) return helpPara("No cases yet.", x, y, colw) + t.GAP * 2;
+    var pressed: ?usize = null;
+    var answer: []const u8 = "";
+    for (s.rows[0..s.n], 0..) |*r, i| {
+        const waiting = r.waiting();
+        const v = r.verdict.str();
+        const state: []const u8 = if (waiting) "paused, waiting for you" else if (std.mem.eql(u8, v, "stop")) (if (std.mem.eql(u8, r.by.str(), "judge")) "ended by the model" else "ended by you") else if (std.mem.eql(u8, v, "release")) "let continue by you" else if (std.mem.eql(u8, v, "trust")) "yours: left alone" else if (r.paused) "paused" else "reported";
+        const has_summary = r.summary.len > 0;
+        const h: f32 = 50 + @as(f32, if (has_summary) 18 else 0) + @as(f32, if (waiting) 32 else 0);
+        const card: t.Rect = .{ .x = x, .y = y, .width = colw, .height = h };
+        t.panelBordered(card, t.bg_dark, if (waiting) t.orange else t.border);
+        const tx: i32 = @intFromFloat(x + 10);
+        const tw: i32 = @intFromFloat(colw - 20);
+        t.textClip(t.z("{s}  ({s})  {s}", .{ r.name.str(), r.level.str(), state }), tx, @intFromFloat(y + 8), 13, if (waiting) t.fg else t.fg_dim, tw);
+        t.textClip(r.signals.str(), tx, @intFromFloat(y + 28), 11, t.comment, tw);
+        var ky = y + 46;
+        if (has_summary) {
+            t.textClip(r.summary.str(), tx, @intFromFloat(ky), 11, t.fg_dim, tw);
+            ky += 18;
+        }
+        if (waiting) {
+            var bx = x + 10;
+            const end = t.z("End it", .{});
+            const go = t.z("Let it continue", .{});
+            const mine = t.z("It is mine", .{});
+            if (t.button(.{ .x = bx, .y = ky, .width = t.btnW(end, 24), .height = 24 }, end, t.red, true)) {
+                pressed = i;
+                answer = "stop";
+            }
+            bx += t.btnW(end, 24) + 8;
+            if (t.button(.{ .x = bx, .y = ky, .width = t.btnW(go, 24), .height = 24 }, go, t.blue, true)) {
+                pressed = i;
+                answer = "release";
+            }
+            bx += t.btnW(go, 24) + 8;
+            if (t.buttonGhost(.{ .x = bx, .y = ky, .width = t.btnW(mine, 24), .height = 24 }, mine, t.green, true)) {
+                pressed = i;
+                answer = "trust";
+            }
+        }
+        y += h + 8;
+    }
+    if (pressed) |i| store.pushCmd(store_mod.mkCmd(.sentinel_local_decide, s.rows[i].key.str(), answer));
+    return y + t.GAP;
+}
+
 fn drawGarrettSignedIn(store: *Store, g: *const GarrettSnap, x: f32, y0: f32, colw: f32) f32 {
     var y = drawAccountRows(store, x, y0, colw);
     y = drawSentinelRows(store, x, y, colw);
+    y = drawLocalSentinelRows(store, x, y, colw);
     y = helpPara("Garrett is available to chat and swarms. Your web app chats appear in the chat list.", x, y, colw) + t.GAP;
     if (t.button(.{ .x = x, .y = y, .width = @min(colw, 180), .height = t.BTN_MD }, t.z("Open live agent logs", .{}), t.blue, true)) store.pushCmd(store_mod.mkCmd(.open_url, "", garrett_setup.logs));
     y += t.BTN_MD + t.GAP;
