@@ -12,6 +12,10 @@ These sources package Agent Garrett 1.1.51. The Microsoft Store package has its 
 6. Add new files to a release without replacing a previously published digest. Verify the server-side SHA-256 values before linking to the files in the release notes and download page. Keep the desktop and script checksum files in sync.
 7. Run the package-specific jobs and **Verify published downloads**. The migration job uses an empty profile initialized by the pinned 1.1.43 executable. The Linux tests check all five native formats on each CPU. UI, store certification, real accounts and live user histories require separate checks.
 
+## Snap Store candidates
+
+Run **Build Snap Store candidates** to create native amd64 and arm64 snaps. Supply the successful build run ID to **Test Snap Store candidates** to verify strict confinement, the app version, loopback health, isolated state and removal on fresh Ubuntu runners. The tests use `snap try` on the extracted package and leave the user’s machine untouched. Neither job uploads to a store. Publish the verified binaries from a registered publisher account.
+
 ## Local verification
 
 From the repository root, check the release links and hashes with a read-only GitHub CLI request.

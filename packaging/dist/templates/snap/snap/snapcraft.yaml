@@ -1,0 +1,46 @@
+name: agent-garrett
+base: core24
+version: '1.1.51'
+summary: Desktop AI assistant for chat, scheduled tasks and local tools
+description: |
+  Use Agent Garrett for chat, local tasks and automation.
+  Hosted AI requires an active Agent Garrett account and plan.
+  The Snap stores its profile separately and local tools run under
+  confinement, with limited access to other applications and files.
+license: MIT
+website: https://agent.garrettstimpson.ca/
+issues: https://github.com/gary23w/agent-garrett/issues
+source-code: https://github.com/gary23w/agent-garrett
+grade: stable
+confinement: strict
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  agent-garrett:
+    command: bin/agent-garrett
+    desktop: share/applications/agent-garrett.desktop
+    extensions: [gnome]
+    plugs: [network, network-bind]
+    environment:
+      NEURON_LOOPS_DATA: $SNAP_USER_COMMON/garrett/data
+      NL_BIND: "127.0.0.1"
+
+parts:
+  desktop:
+    plugin: nil
+    build-packages: [curl, ca-certificates]
+    override-build: |
+      set -eu
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        amd64) cpu=x86_64; digest=3a60c682739748c25435e7e97cf02319b9845e79647b2a740cfe5c416b213e4a ;;
+        arm64) cpu=arm64; digest=f63516dd726b9862d1991cb4a78686c289718a3834e801eeb026bb72bf63cf55 ;;
+        *) exit 2 ;;
+      esac
+      file="agent-garrett-1.1.51-linux-$cpu.tar.gz"
+      curl --retry 3 -fsSL "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/$file" -o "$file"
+      echo "$digest  $file" | sha256sum -c -
+      tar --no-same-owner -xf "$file" --strip-components=1 -C "$CRAFT_PART_INSTALL"
+      sed -i 's|^Icon=.*|Icon=${SNAP}/share/icons/hicolor/128x128/apps/agent-garrett.png|' "$CRAFT_PART_INSTALL/share/applications/agent-garrett.desktop"

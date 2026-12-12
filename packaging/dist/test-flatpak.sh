@@ -16,7 +16,7 @@ for cycle in 1 2; do
         flatpak run --env=NL_PORT=18378 --env=NL_BIND=127.0.0.1 --env=NL_TUNNEL=0 "$id" --server-only &
         pid=$!
         trap 'flatpak kill "$id" || true' EXIT
-        for n in {1..60}; do
+        for _ in {1..60}; do
             if curl -sf http://127.0.0.1:18378/api/v1/health > /dev/null; then break; fi
             kill -0 "$pid"
             sleep 1

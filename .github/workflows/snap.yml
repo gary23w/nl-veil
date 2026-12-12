@@ -1,0 +1,36 @@
+name: Build Snap Store candidates
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  snap:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79
+        id: build
+        with:
+          path: packaging/dist/templates/snap
+      - name: Verify contents and launch extracted binaries
+        env:
+          CANDIDATE: ${{ steps.build.outputs.snap }}
+        run: |
+          set -eu
+          unsquashfs -no-progress -d "$RUNNER_TEMP/agent-snap" "$CANDIDATE"
+          test -x "$RUNNER_TEMP/agent-snap/lib/agent-garrett/bin/neuron"
+          test ! -e "$RUNNER_TEMP/agent-snap/lib/agent-garrett/veil-install.txt"
+          python3 packaging/dist/smoke-managed.py "$RUNNER_TEMP/agent-snap/bin/agent-garrett" 1.1.51
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-${{ matrix.os }}
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
