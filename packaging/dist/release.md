@@ -24,7 +24,7 @@ brew install gary23w/tap/agent-garrett
 agent-garrett
 ```
 
-The [universal Mac application](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-universal-macos.zip) is locally signed for testing and has not been notarized by Apple. macOS may block it. Individual [Apple silicon](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-macos-arm64.zip) and [Intel](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-macos-x86_64.zip) archives are also available.
+For an icon in Applications, run `brew install --cask gary23w/tap/agent-garrett-desktop`. The [universal Mac application](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-universal-macos.zip) is locally signed for testing and has not been notarized by Apple. macOS may block it. Individual [Apple silicon](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-macos-arm64.zip) and [Intel](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-v1.1.51-macos-x86_64.zip) archives are also available.
 
 ### Linux
 
@@ -45,7 +45,7 @@ RPM revision 2 resolves the shared libraries on Fedora and openSUSE. When instal
 
 Install downloaded system packages using `sudo apt install ./file.deb`, `sudo dnf install ./file.rpm`, `sudo zypper install ./file.rpm` or `sudo pacman -U ./file.pkg.tar.zst` with the actual filename. Open Agent Garrett from your applications menu or run `agent-garrett`. For AppImage, make the downloaded file executable and run it. For a portable tarball, extract the entire folder and launch `agent-garrett/bin/agent-garrett`.
 
-[Homebrew](https://github.com/gary23w/homebrew-tap/blob/main/Formula/agent-garrett.rb) also supports Linux x86-64 and ARM64. Run `brew install gary23w/tap/agent-garrett`.
+[Homebrew](https://github.com/gary23w/homebrew-tap/blob/main/Formula/agent-garrett.rb) also supports Linux x86-64 and ARM64. Use `brew install gary23w/tap/agent-garrett` for the terminal command or `brew install --cask gary23w/tap/agent-garrett-desktop` for the AppImage with an applications menu entry.
 
 For Nix with flakes enabled, run `nix profile install 'github:gary23w/agent-garrett?dir=packaging/dist/templates/nix'`.
 
@@ -57,12 +57,12 @@ For Flatpak updates, open the [publisher’s Flatpak reference](https://gary23w.
 
 ### User install scripts
 
-If you installed with a script, use the revised [Windows script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1) or [macOS and Linux script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user-v2.sh). The [signed checksum list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt) includes both scripts. The Linux installer for 1.1.51 supports x86-64 and ARM64 with glibc 2.35 or newer. Update ARM64 and older Linux systems through the installer or a signed repository.
+If you installed with a script, use the revised [Windows script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install.ps1) or [macOS and Linux script](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install.sh). The [signed checksum list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt) includes both scripts. The short installer links on [the website](https://agent.garrettstimpson.ca/install) serve the current scripts. The original 1.1.51 scripts remain available as `install-previous-v1.1.51.ps1` and `install-previous-v1.1.51.sh` for compatibility testing. The Linux installer for 1.1.51 supports x86-64 and ARM64 with glibc 2.35 or newer. Update ARM64 and older Linux systems through the installer or a signed repository.
 
 ### Upgrading and verifying
 
 - Back up the existing profile before switching methods. Windows Store, Setup, Scoop and portable installations each keep separate local profiles. Use the original channel to update. Switching installers does not automatically transfer local history.
 - For an old nl-veil portable ZIP, follow the [profile migration instructions](https://github.com/gary23w/agent-garrett#moving-from-nl-veil) before removing the original folder.
 - Linux system packages, AppImage, the Mac app and Homebrew use `~/.local/share/garrett/data` by default. Close the previous copy before switching. Raw ZIP builds keep their profile next to the executable.
-- Compare your file with the [SHA-256 list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt). Check its [detached signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt.asc) with the Linux release key above. This list covers the installers, scripts and revised RPMs.
+- Compare your file with the [SHA-256 list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt). Check its [detached signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt.asc) with the Linux release key above. This list covers the installers, scripts and revised RPMs.
 - Choose the desktop downloads above for everyday use. Files beginning with `agent-garrett-update-` or `agent-garrett-server-` are separate components for the updater and server.

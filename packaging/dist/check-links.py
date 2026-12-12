@@ -23,14 +23,17 @@ for line in ((here / "checksums.txt").read_text() + (here / "script-checksums.tx
 
 verification = {
     "agent-garrett-linux.asc": "526d046a6a3aeaa0b941f50b76fa3112274544527edeb7a701f6b1054ad435c3",
-    "SHA256SUMS-packages-v1.1.51-3.txt": "9f3a918b318f8b6821b81b0fc7debb4455c343beb456df59b4a599aaf25f3cb6",
-    "SHA256SUMS-packages-v1.1.51-3.txt.asc": "ff0b6dd6c55abd4910f6943d7894f826088ffbcf88e319b4413258b763d5d0bb",
+    "SHA256SUMS-packages-v1.1.51-4.txt": "528f30484de693426f7134eb2c2b78b07914b974fd44d3fe3e23c09857e59b4e",
+    "SHA256SUMS-packages-v1.1.51-4.txt.asc": "99c90613755cb033ecadd5e1f9c429b5e1c656c8674a768e2029e2675d228e82",
 }
 for name, digest in verification.items():
     if assets.get(name) != "sha256:" + digest:
         raise ValueError(f"Unexpected verification file {name}")
 if hashlib.sha256((root / "docs/agent-garrett-linux.asc").read_bytes()).hexdigest() != verification["agent-garrett-linux.asc"]:
     raise ValueError("Linux release key mismatch")
+for script in ("install.sh", "install.ps1"):
+    if hashlib.sha256((root / "scripts" / script).read_bytes()).hexdigest() != pinned[script]:
+        raise ValueError(f"Website installer differs from reviewed file: {script}")
 
 
 class Page(HTMLParser):

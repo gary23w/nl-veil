@@ -228,7 +228,7 @@ if [ "$INTEGRATE" = 1 ]; then
     printf '[Desktop Entry]\nType=Application\nName=Agent Garrett\nExec="%s"\nPath=%s\nTerminal=false\nCategories=Utility;Development;\n' "$EXE" "$DIR" > "$DESKTOP"
   else
     mkdir -p "$APP/Contents/MacOS"
-    printf '#!/bin/sh\ncd "%s" && exec "%s"\n' "$DIR" "$EXE" > "$APP/Contents/MacOS/garrett"
+    printf '#!/bin/sh\ncd "%s" && exec "%s" "$@"\n' "$DIR" "$EXE" > "$APP/Contents/MacOS/garrett"
     chmod +x "$APP/Contents/MacOS/garrett"
     cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

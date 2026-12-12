@@ -44,8 +44,8 @@ Windows users can get Garrett from the [Microsoft Store](https://apps.microsoft.
 [Choose your download](https://gary23w.github.io/agent-garrett/) or see the [latest GitHub release](https://github.com/gary23w/agent-garrett/releases/latest).
 
 - **Windows** — Use `winget install --id 9MVQ78SK0CW6 --exact --source msstore` for the same product. Standalone Setup, [Scoop](https://github.com/gary23w/scoop-agent-garrett), Chocolatey packages and portable ZIPs are available for x64 and ARM64.
-- **Mac** — On macOS 13 or newer, run `brew install gary23w/tap/agent-garrett`, then `agent-garrett`. The universal Mac app works on Apple silicon and Intel. It is locally signed and macOS may block it because it lacks Apple notarization.
-- **Linux** — Use the [signed repositories](https://github.com/gary23w/agent-garrett-linux#install) for updates through APT, DNF, Zypper, pacman or [Flatpak](https://gary23w.github.io/agent-garrett-linux/agent-garrett.flatpakref). Direct downloads include DEB, RPM, Arch, AppImage, Flatpak and tar.gz for x86-64 or ARM64. Homebrew and [Nix](packaging/dist/templates/nix/flake.nix) are also available. Native packages require glibc 2.35 or newer. Flatpak has isolated storage and limited access to host tools.
+- **Mac** — On macOS 13 or newer, run `brew install gary23w/tap/agent-garrett`, then `agent-garrett`. For an app in Applications, run `brew install --cask gary23w/tap/agent-garrett-desktop`. The universal Mac app works on Apple silicon and Intel. It is locally signed and macOS may block it because it lacks Apple notarization.
+- **Linux** — Use the [signed repositories](https://github.com/gary23w/agent-garrett-linux#install) for updates through APT, DNF, Zypper, pacman or [Flatpak](https://gary23w.github.io/agent-garrett-linux/agent-garrett.flatpakref). Direct downloads include DEB, RPM, Arch, AppImage, Flatpak and tar.gz for x86-64 or ARM64. [Homebrew](https://github.com/gary23w/homebrew-tap#agent-garrett) and [Nix](packaging/dist/templates/nix/flake.nix) are also available. Native packages require glibc 2.35 or newer. Flatpak has isolated storage and limited access to host tools.
 - **iPhone, iPad, Android and ChromeOS** — [Install the web app](https://agent.garrettstimpson.ca/install) for chat and the dashboard. Local tools run in the desktop app.
 
 Close the running app before updating and keep using the same installer. Back up your profile before changing channels. Windows Store, Setup, Scoop, portable ZIPs and Flatpak keep separate profiles. Linux packages outside Flatpak, the Mac app and Homebrew use `~/.local/share/garrett/data` by default.
@@ -62,16 +62,16 @@ To carry a portable profile forward on the same computer, extract Agent Garrett 
 
 These scripts install Agent Garrett in your user account. They support Windows x64 and ARM64, Intel and Apple silicon Macs, and Linux x86-64 and ARM64 with glibc 2.35 or newer.
 
-Check the [signed file list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt) and its [signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt.asc). Run the Windows installer in PowerShell.
+Check the [signed file list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt) and its [signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt.asc). Run the Windows installer in PowerShell.
 
 ```powershell
-irm https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1 | iex
+irm https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install.ps1 | iex
 ```
 
 Run the Mac or Linux installer in a terminal.
 
 ```sh
-curl -fsSL https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user-v2.sh | GARRETT_VERSION=v1.1.51 sh
+curl -fsSL https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install.sh | GARRETT_VERSION=v1.1.51 sh
 ```
 
 The installer verifies the downloaded package, adds **Agent Garrett** to your applications and provides a `garrett` command. Run the same script with `GARRETT_UNINSTALL=1` set to remove it. For Linux ARM64 and x64 systems running glibc 2.35–2.38, use a current installer for each new release or the [signed repositories](https://github.com/gary23w/agent-garrett-linux#install) for package manager updates.

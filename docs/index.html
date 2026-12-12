@@ -49,9 +49,11 @@ scoop install agent-garrett/agent-garrett</code></div>
       <div><h2>macOS</h2><p>macOS 13 or later<br>Apple silicon and Intel</p></div>
       <div>
         <h3>Install with Homebrew</h3>
+        <p>For a terminal command, install the formula and run <code>agent-garrett</code>.</p>
         <div class="command"><code>brew install gary23w/tap/agent-garrett
 agent-garrett</code></div>
-        <p>Prefer an app you can drag into Applications? The universal ZIP contains a locally signed build. Apple has not notarized it, so macOS may block it.</p>
+        <p>For an icon in Applications, use the <a href="https://github.com/gary23w/homebrew-tap#agent-garrett">Homebrew cask</a> or drag the app from the ZIP into Applications. Both use the same locally signed build. Apple has not notarized it, so macOS may block it.</p>
+        <div class="command"><code>brew install --cask gary23w/tap/agent-garrett-desktop</code></div>
         <a class="choice" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-universal-macos.zip">Download universal Mac ZIP ↓</a>
       </div>
     </section>
@@ -131,7 +133,8 @@ flatpak run io.github.gary23w.AgentGarrett</code></div>
         <details>
           <summary>Homebrew and Nix</summary>
           <p>Nix with flakes enabled</p><div class="command"><code>nix profile install 'github:gary23w/agent-garrett?dir=packaging/dist/templates/nix'</code></div>
-          <p>Homebrew on Linux</p><div class="command"><code>brew install gary23w/tap/agent-garrett</code></div>
+          <p>Homebrew terminal command</p><div class="command"><code>brew install gary23w/tap/agent-garrett</code></div>
+          <p>Homebrew AppImage with an applications menu entry</p><div class="command"><code>brew install --cask gary23w/tap/agent-garrett-desktop</code></div>
         </details>
       </div>
     </section>
@@ -154,9 +157,9 @@ flatpak run io.github.gary23w.AgentGarrett</code></div>
         </ol>
         <details>
           <summary>Installed with a script?</summary>
-          <p>Use the revised script for <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1">Windows</a> or <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user-v2.sh">macOS and Linux</a>. The Linux script supports x64 and ARM64 with glibc 2.35 or newer. For automatic package updates use the signed repositories. <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt">Verify the scripts</a> before running them.</p>
+          <p>Use the revised script for <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install.ps1">Windows</a> or <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install.sh">macOS and Linux</a>. The Linux script supports x64 and ARM64 with glibc 2.35 or newer. For automatic package updates use the signed repositories. <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt">Verify the scripts</a> before running them.</p>
         </details>
-        <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt">SHA-256 checksums</a><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-3.txt.asc">Checksum signature</a><a href="https://github.com/gary23w/agent-garrett/releases/latest">Latest GitHub release ↗</a></div>
+        <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt">SHA-256 checksums</a><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-4.txt.asc">Checksum signature</a><a href="https://github.com/gary23w/agent-garrett/releases/latest">Latest GitHub release ↗</a></div>
       </div>
     </section>
   </main>

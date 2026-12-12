@@ -1,6 +1,12 @@
 name: Test user installers
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Check the website's one-line installers and upgrade from the original release
+        type: choice
+        default: source
+        options: [source, staged, live]
 
 permissions:
   contents: read
@@ -15,9 +21,16 @@ jobs:
     env:
       GARRETT_VERSION: v1.1.51
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify website installs and Windows registry integration
+        if: runner.os == 'Windows' && inputs.channel != 'source'
+        shell: powershell
+        run: ./packaging/dist/test-website.ps1 -Channel '${{ inputs.channel }}'
+      - name: Verify website installs and Unix launcher upgrades
+        if: runner.os != 'Windows' && inputs.channel != 'source'
+        run: bash packaging/dist/test-website.sh "${{ inputs.channel }}"
       - name: Test Windows user files and conflicts
         if: runner.os == 'Windows'
         shell: powershell
