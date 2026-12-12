@@ -58,27 +58,68 @@ agent-garrett</code></div>
     <section id="linux" class="platform">
       <div><h2>Linux</h2><p>OpenGL with X11 or XWayland. Native packages require glibc 2.35 or later. Flatpak uses its own runtime.</p></div>
       <div>
+        <a class="primary" href="https://github.com/gary23w/agent-garrett-linux#install">Set up APT, DNF or Zypper ↗</a>
+        <p>Use the signed repository to install and update <code>agent-garrett</code> with your system package manager. For a single download, choose a file below.</p>
         <table aria-label="Linux downloads by CPU">
           <thead><tr><th scope="col">System or format</th><th scope="col">x64</th><th scope="col">ARM64</th></tr></thead>
           <tbody>
             <tr><th scope="row">Ubuntu, Debian, Mint</th><td><a aria-label="DEB x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett_1.1.51_amd64.deb">DEB</a></td><td><a aria-label="DEB ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett_1.1.51_arm64.deb">DEB</a></td></tr>
-            <tr><th scope="row">Fedora, openSUSE</th><td><a aria-label="RPM x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-1.x86_64.rpm">RPM</a></td><td><a aria-label="RPM ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-1.aarch64.rpm">RPM</a></td></tr>
+            <tr><th scope="row">Fedora, openSUSE</th><td><a aria-label="RPM x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-2.x86_64.rpm">RPM</a></td><td><a aria-label="RPM ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-2.aarch64.rpm">RPM</a></td></tr>
             <tr><th scope="row">Arch Linux</th><td><a aria-label="pacman x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst">pacman</a></td><td><a aria-label="pacman ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-bin-1.1.51-1-aarch64.pkg.tar.zst">pacman</a></td></tr>
             <tr><th scope="row">AppImage</th><td><a aria-label="AppImage x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-x86_64.AppImage">AppImage</a></td><td><a aria-label="AppImage ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-aarch64.AppImage">AppImage</a></td></tr>
             <tr><th scope="row">Flatpak</th><td><a aria-label="Flatpak x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-x86_64.flatpak">Flatpak</a></td><td><a aria-label="Flatpak ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-aarch64.flatpak">Flatpak</a></td></tr>
             <tr><th scope="row">Portable folder</th><td><a aria-label="tar.gz x64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-x86_64.tar.gz">tar.gz</a></td><td><a aria-label="tar.gz ARM64" href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-arm64.tar.gz">tar.gz</a></td></tr>
           </tbody>
         </table>
-        <p>Install your distribution’s package and open Agent Garrett from the applications menu. For AppImage, make the file executable. For tar.gz, extract the folder and run <code>agent-garrett/bin/agent-garrett</code>.</p>
+        <p>Run <code>uname -m</code> in a terminal to check your processor. Choose x64 for <code>x86_64</code> or ARM64 for <code>aarch64</code>.</p>
+        <p>Download one file from the table, then open a terminal in the download folder. Use the matching command below. After installing a system package, open Agent Garrett from the applications menu.</p>
         <details>
-          <summary>Linux installation commands</summary>
-          <p>Use the matching command with the filename you downloaded.</p>
-          <p>Ubuntu, Debian or Mint</p><div class="command"><code>sudo apt install ./agent-garrett_1.1.51_amd64.deb</code></div>
-          <p>Fedora</p><div class="command"><code>sudo dnf install ./agent-garrett-1.1.51-1.x86_64.rpm</code></div>
-          <p>Arch Linux</p><div class="command"><code>sudo pacman -U ./agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst</code></div>
-          <p>Flatpak keeps an isolated profile and limits access to host files and tools.</p>
-          <div class="command"><code>flatpak install --user ./Agent-Garrett-1.1.51-x86_64.flatpak
+          <summary>Verify the key before installing a standalone RPM</summary>
+          <p>Download the <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-linux.asc">Linux release key</a> to the same folder as your RPM. Display its fingerprint.</p>
+          <div class="command"><code>gpg --show-keys --fingerprint agent-garrett-linux.asc</code></div>
+          <p>Only import it if the fingerprint matches <code>E6A2 1C1C F0EB AA4E 35ED 1F69 12B6 DBA0 30A6 9177</code>. This adds the publisher to your system’s trusted RPM keys.</p>
+          <div class="command"><code>sudo rpm --import agent-garrett-linux.asc</code></div>
+        </details>
+        <details name="linux-cpu" data-cpu="x64">
+          <summary>Install on Linux · x64</summary>
+          <p>Ubuntu, Debian or Mint</p>
+          <div class="command"><code>sudo apt install ./agent-garrett_1.1.51_amd64.deb</code></div>
+          <p>Fedora · Verify and import the RPM key above first.</p>
+          <div class="command"><code>sudo dnf install ./agent-garrett-1.1.51-2.x86_64.rpm</code></div>
+          <p>openSUSE · Verify and import the RPM key above first.</p>
+          <div class="command"><code>sudo zypper install ./agent-garrett-1.1.51-2.x86_64.rpm</code></div>
+          <p>Arch Linux</p>
+          <div class="command"><code>sudo pacman -U ./agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst</code></div>
+          <p>AppImage</p>
+          <div class="command"><code>chmod +x ./Agent-Garrett-1.1.51-x86_64.AppImage &amp;&amp; ./Agent-Garrett-1.1.51-x86_64.AppImage</code></div>
+          <p>Flatpak keeps a separate profile and limits access to local files and tools.</p>
+          <div class="command"><code>flatpak install --user ./Agent-Garrett-1.1.51-x86_64.flatpak &amp;&amp;
 flatpak run io.github.gary23w.AgentGarrett</code></div>
+          <p>Portable folder · Extract into an empty folder to keep any previous install intact.</p>
+          <div class="command"><code>tar -xzkf ./agent-garrett-1.1.51-linux-x86_64.tar.gz &amp;&amp;
+./agent-garrett/bin/agent-garrett</code></div>
+        </details>
+        <details name="linux-cpu" data-cpu="ARM64">
+          <summary>Install on Linux · ARM64</summary>
+          <p>Ubuntu, Debian or Mint</p>
+          <div class="command"><code>sudo apt install ./agent-garrett_1.1.51_arm64.deb</code></div>
+          <p>Fedora · Verify and import the RPM key above first.</p>
+          <div class="command"><code>sudo dnf install ./agent-garrett-1.1.51-2.aarch64.rpm</code></div>
+          <p>openSUSE · Verify and import the RPM key above first.</p>
+          <div class="command"><code>sudo zypper install ./agent-garrett-1.1.51-2.aarch64.rpm</code></div>
+          <p>Arch Linux</p>
+          <div class="command"><code>sudo pacman -U ./agent-garrett-bin-1.1.51-1-aarch64.pkg.tar.zst</code></div>
+          <p>AppImage</p>
+          <div class="command"><code>chmod +x ./Agent-Garrett-1.1.51-aarch64.AppImage &amp;&amp; ./Agent-Garrett-1.1.51-aarch64.AppImage</code></div>
+          <p>Flatpak keeps a separate profile and limits access to local files and tools.</p>
+          <div class="command"><code>flatpak install --user ./Agent-Garrett-1.1.51-aarch64.flatpak &amp;&amp;
+flatpak run io.github.gary23w.AgentGarrett</code></div>
+          <p>Portable folder · Extract into an empty folder to keep any previous install intact.</p>
+          <div class="command"><code>tar -xzkf ./agent-garrett-1.1.51-linux-arm64.tar.gz &amp;&amp;
+./agent-garrett/bin/agent-garrett</code></div>
+        </details>
+        <details>
+          <summary>Homebrew and Nix</summary>
           <p>Nix with flakes enabled</p><div class="command"><code>nix profile install 'github:gary23w/agent-garrett?dir=packaging/dist/templates/nix'</code></div>
           <p>Homebrew on Linux</p><div class="command"><code>brew install gary23w/tap/agent-garrett</code></div>
         </details>
@@ -104,7 +145,7 @@ flatpak run io.github.gary23w.AgentGarrett</code></div>
           <summary>Installed with a script?</summary>
           <p>Use the revised script for <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.ps1">Windows</a> or <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/install-user.sh">macOS and Linux</a>. The Linux script requires x64 and glibc 2.39 or newer. <a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-installers-v1.1.51.txt">Verify the scripts</a> before running them.</p>
         </details>
-        <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-desktop-v1.1.51.txt">Verify SHA-256 checksums</a><a href="https://github.com/gary23w/agent-garrett/releases/latest">Latest GitHub release ↗</a></div>
+        <div class="actions"><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-2.txt">SHA-256 checksums</a><a href="https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-2.txt.asc">Checksum signature</a><a href="https://github.com/gary23w/agent-garrett/releases/latest">Latest GitHub release ↗</a></div>
       </div>
     </section>
   </main>

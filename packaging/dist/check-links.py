@@ -1,5 +1,6 @@
 """Check advertised filenames against live, hashed release assets and verify all internal anchors."""
 from html.parser import HTMLParser
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -20,6 +21,17 @@ for line in ((here / "checksums.txt").read_text() + (here / "script-checksums.tx
         raise ValueError(f"Missing or mismatched checksum for {name}")
     pinned[name] = sha
 
+verification = {
+    "agent-garrett-linux.asc": "526d046a6a3aeaa0b941f50b76fa3112274544527edeb7a701f6b1054ad435c3",
+    "SHA256SUMS-packages-v1.1.51-2.txt": "5bbe091facb8e6d2ada0f026291e94ba02d2d0aaae7b7bcbf66efb64186e02af",
+    "SHA256SUMS-packages-v1.1.51-2.txt.asc": "4a2d3f16ccdf2765f9bc067870db37f40587efdbcb15f4a3a89eb37062f7fec1",
+}
+for name, digest in verification.items():
+    if assets.get(name) != "sha256:" + digest:
+        raise ValueError(f"Unexpected verification file {name}")
+if hashlib.sha256((root / "docs/agent-garrett-linux.asc").read_bytes()).hexdigest() != verification["agent-garrett-linux.asc"]:
+    raise ValueError("Linux release key mismatch")
+
 
 class Page(HTMLParser):
     def __init__(self):
@@ -39,7 +51,16 @@ class Page(HTMLParser):
 
 
 page = Page()
-page.feed((root / "docs/index.html").read_text(encoding="utf-8"))
+html = (root / "docs/index.html").read_text(encoding="utf-8")
+page.feed(html)
+for cpu in ["x64", "ARM64"]:
+    # The two sets must match even when the archive uses a distro-specific CPU alias.
+    table = html.split('<table aria-label="Linux downloads by CPU">', 1)[1].split("</table>", 1)[0]
+    downloads = set(re.findall(rf'aria-label="[^"]+ {cpu}" href="[^"]+/([^/"]+)"', table))
+    commands = html.split(f'data-cpu="{cpu}">', 1)[1].split("</details>", 1)[0]
+    files = set(re.findall(r"\./([Aa]gent-[Gg]arrett[-_][\w.-]+)", commands))
+    if len(downloads) != 6 or downloads != files:
+        raise ValueError(f"{cpu} download and command mismatch {downloads ^ files}")
 notes = (here / "release.md").read_text(encoding="utf-8")
 links = page.links + re.findall(r"\]\((https://[^)]+)\)", notes)
 base = f"https://github.com/gary23w/agent-garrett/releases/download/v{version}/"
@@ -55,6 +76,6 @@ for link in links:
         raise ValueError(f"Insecure link {link}")
     elif "/releases/download/" in link:
         file = link.removeprefix(base)
-        if file not in assets or (file not in pinned and not file.startswith("SHA256SUMS-")):
+        if file not in assets or (file not in pinned and file not in verification and not file.startswith("SHA256SUMS-")):
             raise ValueError(f"Download not verified {link}")
-print(f"PASS {len(pinned)} release checksums and {len(links)} link references")
+print(f"PASS {len(pinned)} release checksums, {len(verification)} verification files and {len(links)} links")

@@ -21,3 +21,5 @@ acf28a7e62a869eaabd6469b13de821046a52b5e14f3719f688f36fbc4c95446  agent-garrett-
 485baa7e32d5ecb29fb9bcf931b5713a2e7d45fdc82d57a0482d581c7a5faa38  agent-garrett-v1.1.51-windows-x86_64-avx2.zip
 ae4af5684c63281a2a246ab9a6adb09ffb623c9ef1ecda3adacbd73aadcffb98  agent-garrett-v1.1.51-windows-x86_64.zip
 ad5ff43674f55121e9dc9dc93f589a40e15587048fbb6d0f2d55772036704b89  agent-garrett.1.1.51.nupkg
+061bf7a4ab259e88c68c8e5569deae71c265e1d5d0ba2deb614bdd9db88f6a68  agent-garrett-1.1.51-2.aarch64.rpm
+2496cabe7d34599a633708620dcebb004007f2427774190db4a792dcb12d43b2  agent-garrett-1.1.51-2.x86_64.rpm

@@ -1,21 +1,65 @@
 name: Test distribution packages
 on:
   workflow_dispatch:
+    inputs:
+      repositories_only:
+        description: Check repository installs separately from local file installs
+        type: boolean
+        default: false
+      rebuild_rpms:
+        description: Build unsigned candidates from published tarballs for offline signing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  rpms:
+    if: inputs.rebuild_rpms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package verified x64 and ARM64 tarballs
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -qy rpm
+          mkdir candidates
+          for arch in x86_64 arm64; do
+            file="agent-garrett-1.1.51-linux-$arch.tar.gz"
+            curl -fLsS --retry 3 -o "$file" "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/$file"
+            PYTHONPATH=packaging/dist python3 -c 'from pathlib import Path; import sys,linux; linux.rebuild_rpm(Path(sys.argv[1]),Path("candidates"),sys.argv[2])' "$file" "$arch"
+          done
+          cd candidates
+          sha256sum *.rpm | tee SHA256SUMS-rpm-v1.1.51-2.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-candidates
+          path: candidates/*
+          if-no-files-found: error
   linux:
+    if: ${{ !inputs.rebuild_rpms && !inputs.repositories_only }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: fedora:latest
-            file: agent-garrett-1.1.51-1.x86_64.rpm
+            file: agent-garrett-1.1.51-2.x86_64.rpm
+          - os: fedora:latest
+            runner: ubuntu-24.04-arm
+            file: agent-garrett-1.1.51-2.aarch64.rpm
+          - os: opensuse/tumbleweed:latest
+            file: agent-garrett-1.1.51-2.x86_64.rpm
+          - os: opensuse/tumbleweed:latest
+            runner: ubuntu-24.04-arm
+            file: agent-garrett-1.1.51-2.aarch64.rpm
           - os: archlinux:base
             file: agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04' }}
     container: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -28,7 +72,11 @@ jobs:
           PKG: ${{ matrix.file }}
         run: |
           set -euo pipefail
-          if [[ "$PKG" == *.rpm ]]; then
+          if command -v zypper > /dev/null; then
+            zypper --non-interactive install --no-recommends python3 curl gawk
+            install=(zypper --non-interactive install --no-recommends)
+            remove=(zypper --non-interactive remove agent-garrett)
+          elif [[ "$PKG" == *.rpm ]]; then
             dnf -y install python3
             install=(dnf -y install)
             remove=(dnf -y remove agent-garrett)
@@ -37,19 +85,35 @@ jobs:
             install=(pacman -U --noconfirm)
             remove=(pacman -R --noconfirm agent-garrett-bin)
           fi
-          curl -fLsS --retry 3 -o "$PKG" "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/$PKG"
-          awk -v file="$PKG" '$2 == file' packaging/dist/checksums.txt | sha256sum -c -
+          fetch() {
+            curl -fLsS --retry 3 -o "$1" "https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/$1"
+            awk -v file="$1" '$2 == file' packaging/dist/checksums.txt | sha256sum -c -
+          }
+          fetch "$PKG"
+          if [[ "$PKG" == *.rpm ]]; then
+            echo '526d046a6a3aeaa0b941f50b76fa3112274544527edeb7a701f6b1054ad435c3  docs/agent-garrett-linux.asc' | sha256sum -c -
+            rpm --import docs/agent-garrett-linux.asc
+            rpmkeys -Kv "$PKG"
+          fi
           export HOME="$RUNNER_TEMP/test user"
           mkdir -p "$HOME/.local/share/garrett/data"
           echo preserved > "$HOME/.local/share/garrett/data/test"
+          if command -v dnf >/dev/null && [[ "$PKG" == *.rpm ]]; then
+            old="agent-garrett-1.1.51-1.$(uname -m).rpm"
+            fetch "$old"
+            dnf -y install "./$old"
+            test "$(rpm -q --queryformat '%{RELEASE}' agent-garrett)" = 1
+          fi
           for n in 1 2; do
             "${install[@]}" "./$PKG"
+            if [[ "$PKG" == *.rpm ]]; then test "$(rpm -q --queryformat '%{RELEASE}' agent-garrett)" = 2; fi
             python3 packaging/dist/smoke-managed.py /usr/bin/agent-garrett 1.1.51
             "${remove[@]}"
             test ! -e /usr/bin/agent-garrett
             grep -qx preserved "$HOME/.local/share/garrett/data/test"
           done
   pacstall:
+    if: ${{ !inputs.rebuild_rpms && !inputs.repositories_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -68,3 +132,19 @@ jobs:
           python3 ../smoke-managed.py /usr/bin/agent-garrett 1.1.51
           pacstall -P -R agent-garrett-deb
           test ! -e /usr/bin/agent-garrett
+  repositories:
+    if: ${{ !inputs.rebuild_rpms }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'debian:bookworm-slim', 'fedora:latest', 'opensuse/tumbleweed:latest']
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify live repositories by package name
+        run: bash packaging/dist/test-repositories.sh

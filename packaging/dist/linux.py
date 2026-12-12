@@ -8,6 +8,7 @@ import re
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import zipfile
 
@@ -15,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / "linux.json").read_text())
 VERSION = CONFIG["version"]
 STAMP = 1797026772
+RPM_RELEASE = 2
 NAME = "agent-garrett"
 DESC = "AI desktop assistant with local tools, scheduled tasks and chat"
 URL = "https://github.com/gary23w/agent-garrett"
@@ -107,12 +109,14 @@ def rpm(root, work, output, cpu):
     spec = work / "garrett.spec"
     put(spec, f"""Name: agent-garrett
 Version: {VERSION}
-Release: 1
+Release: {RPM_RELEASE}
 Summary: {DESC}
 License: MIT
 URL: {URL}
 AutoReqProv: no
-Requires: glibc >= 2.35, libgcc, libX11, libGL.so.1()(64bit), libXcursor, libXrandr, libXi, libXinerama, xdg-utils
+Requires: glibc >= 2.35, xdg-utils
+Requires: libgcc_s.so.1()(64bit), libX11.so.6()(64bit), libGL.so.1()(64bit)
+Requires: libXcursor.so.1()(64bit), libXrandr.so.2()(64bit), libXi.so.6()(64bit), libXinerama.so.1()(64bit)
 %global _build_id_links none
 %global __os_install_post %{{nil}}
 %description
@@ -129,9 +133,31 @@ cp -a "{root}/usr" "%{{buildroot}}/"
     run("rpmbuild", "-bb", "--target", cpu, "--define", f"_topdir {work}/rpmbuild",
         "--define", "_buildhost packages.garrettstimpson.ca", "--define", "use_source_date_epoch_as_buildtime 1",
         "--define", "_binary_payload w4.xzdio", spec, stdout=subprocess.DEVNULL)
-    built = work / f"rpmbuild/RPMS/{cpu}/agent-garrett-{VERSION}-1.{cpu}.rpm"
+    built = work / f"rpmbuild/RPMS/{cpu}/agent-garrett-{VERSION}-{RPM_RELEASE}.{cpu}.rpm"
     run("rpm", "-qp", "--queryformat", "%{NAME} %{VERSION} %{ARCH}\n", built)
     shutil.copy2(built, output / built.name)
+
+
+def rebuild_rpm(archive, output, arch):
+    """Revise RPM metadata using only the verified, published portable payload."""
+    filename = f"agent-garrett-{VERSION}-linux-{arch}.tar.gz"
+    hashes = dict(line.split()[::-1] for line in (HERE / "checksums.txt").read_text().splitlines())
+    check(archive, hashes[filename])
+    os.environ["SOURCE_DATE_EPOCH"] = str(STAMP)
+    with tempfile.TemporaryDirectory(prefix="garrett-rpm-") as temp:
+        work = Path(temp)
+        root = work / "root"
+        with tarfile.open(archive, "r:gz") as bundle:
+            for path in ("bin/agent-garrett", "lib/agent-garrett/garrett", "lib/agent-garrett/bin/neuron",
+                         "lib/agent-garrett/LICENSE", "share/applications/agent-garrett.desktop",
+                         "share/icons/hicolor/128x128/apps/agent-garrett.png", "share/doc/agent-garrett/copyright"):
+                entry = bundle.getmember(f"agent-garrett/{path}")
+                if not entry.isfile():
+                    raise ValueError(f"Unexpected archive member {path}")
+                put(root / "usr" / path, bundle.extractfile(entry).read(), entry.mode & 0o755)
+        for path, digest in CONFIG[arch]["payload"].items():
+            check(root / "usr/lib/agent-garrett" / path, digest)
+        rpm(root, work, output, "aarch64" if arch == "arm64" else arch)
 
 
 def archpkg(root, work, output, cpu):

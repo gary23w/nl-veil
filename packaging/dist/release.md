@@ -28,18 +28,22 @@ The [universal Mac application](https://github.com/gary23w/agent-garrett/release
 
 ### Linux
 
+**[Set up the signed APT or RPM repository](https://github.com/gary23w/agent-garrett-linux#install)** to install and update `agent-garrett` with apt, dnf or zypper. The repositories support x86-64 and ARM64. For a single download, use the table below.
+
 Use a desktop with OpenGL and X11 or XWayland. Native packages require glibc 2.35 or newer. Flatpak supplies its own runtime. Pick the package for your distribution and CPU.
 
 | Format | x86-64 | ARM64 |
 | --- | --- | --- |
 | Ubuntu, Debian, Mint | [DEB](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett_1.1.51_amd64.deb) | [DEB](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett_1.1.51_arm64.deb) |
-| Fedora, openSUSE | [RPM](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-1.x86_64.rpm) | [RPM](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-1.aarch64.rpm) |
+| Fedora, openSUSE | [RPM](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-2.x86_64.rpm) | [RPM](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-2.aarch64.rpm) |
 | Arch | [pacman](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-bin-1.1.51-1-x86_64.pkg.tar.zst) | [pacman](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-bin-1.1.51-1-aarch64.pkg.tar.zst) |
 | AppImage | [x86-64](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-x86_64.AppImage) | [ARM64](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-aarch64.AppImage) |
 | Flatpak | [x86-64](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-x86_64.flatpak) | [ARM64](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/Agent-Garrett-1.1.51-aarch64.flatpak) |
 | Portable archive | [tar.gz](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-x86_64.tar.gz) | [tar.gz](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-1.1.51-linux-arm64.tar.gz) |
 
-Install downloaded system packages using `sudo apt install ./file.deb`, `sudo dnf install ./file.rpm` or `sudo pacman -U ./file.pkg.tar.zst` with the actual filename. Open Agent Garrett from your applications menu or run `agent-garrett`. For AppImage, make the downloaded file executable and run it. For a portable tarball, extract the entire folder and launch `agent-garrett/bin/agent-garrett`.
+RPM revision 2 resolves the shared libraries on Fedora and openSUSE. When installing an RPM directly, verify the [Linux release key](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/agent-garrett-linux.asc) with `gpg --show-keys --fingerprint agent-garrett-linux.asc`. The fingerprint is `E6A2 1C1C F0EB AA4E 35ED 1F69 12B6 DBA0 30A6 9177`. If it matches, use `sudo rpm --import agent-garrett-linux.asc` before installing.
+
+Install downloaded system packages using `sudo apt install ./file.deb`, `sudo dnf install ./file.rpm`, `sudo zypper install ./file.rpm` or `sudo pacman -U ./file.pkg.tar.zst` with the actual filename. Open Agent Garrett from your applications menu or run `agent-garrett`. For AppImage, make the downloaded file executable and run it. For a portable tarball, extract the entire folder and launch `agent-garrett/bin/agent-garrett`.
 
 [Homebrew](https://github.com/gary23w/homebrew-tap/blob/main/Formula/agent-garrett.rb) also supports Linux x86-64 and ARM64. Run `brew install gary23w/tap/agent-garrett`.
 
@@ -59,5 +63,5 @@ If you installed with a script, use the revised [Windows script](https://github.
 
 - Back up the existing profile before switching methods. Windows Store, Setup, Scoop and portable installations each keep separate local profiles. Use the original channel to update. Switching installers does not automatically transfer local history.
 - Linux system packages, AppImage, the Mac app and Homebrew use `~/.local/share/garrett/data` by default. Close the previous copy before switching. Raw ZIP builds keep their profile next to the executable.
-- Check the [SHA-256 list for the desktop packages](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-desktop-v1.1.51.txt) against the file you downloaded.
+- Compare your file with the [SHA-256 list](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-2.txt). Check its [detached signature](https://github.com/gary23w/agent-garrett/releases/download/v1.1.51/SHA256SUMS-packages-v1.1.51-2.txt.asc) with the Linux release key above. This list covers the installers, scripts and revised RPMs.
 - Choose the desktop downloads above for everyday use. Files beginning with `agent-garrett-update-` or `agent-garrett-server-` are separate components for the updater and server.

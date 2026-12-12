@@ -27,7 +27,7 @@ def test(args):
     arch = "arm64" if args.cpu == "aarch64" else args.cpu
     dest = args.packages.resolve()
     deb = dest / f"agent-garrett_{ver}_{cfg[arch]['deb']}.deb"
-    rpm = dest / f"agent-garrett-{ver}-1.{args.cpu}.rpm"
+    rpm = dest / f"agent-garrett-{ver}-2.{args.cpu}.rpm"
     pkg = dest / f"agent-garrett-bin-{ver}-1-{args.cpu}.pkg.tar.zst"
     tgz = dest / f"agent-garrett-{ver}-linux-{arch}.tar.gz"
     image = dest / f"Agent-Garrett-{ver}-{args.cpu}.AppImage"
