@@ -39,7 +39,8 @@ by application.
 
 ## Install
 
-Windows (PowerShell):
+Windows: get it from the [Microsoft Store](https://apps.microsoft.com/detail/9MVQ78SK0CW6), or install it
+with PowerShell:
 
 ```powershell
 irm https://github.com/gary23w/agent-garrett/releases/latest/download/install.ps1 | iex
