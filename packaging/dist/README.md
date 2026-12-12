@@ -23,6 +23,8 @@ Run **Test distribution packages** with **repositories_only** selected to exerci
 
 ## Test switching installers
 
+Flatpak builds include AppStream metadata and two icon sizes. Update the version and date in the MetaInfo file at release time. Keep the app ID and data directory stable. Check that both signed repository commits descend from the previous release. Verify each CPU’s catalog in Flatpak search before announcing the update. The public Flatpak test uses an isolated catalog client so that a previously installed copy cannot hide missing metadata.
+
 After publishing, run **Package manager tests** with the **published** input selected. The job checks the live tap and bucket against the reviewed manifests, verifies the companion download and tests each pair on fresh x64 and ARM64 runners.
 
 * Homebrew shares the default profile with the Mac app or Linux AppImage. The desktop cask must reinstall and remove cleanly while the formula and profile survive. Each copy must decline to start a second server on that profile while the other remains healthy. Both must be able to reopen the saved database once the other closes.

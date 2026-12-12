@@ -23,6 +23,14 @@ icons=share/icons/hicolor/128x128/apps
 mv "$icons/agent-garrett.png" "$icons/$id.png"
 mv share/applications/agent-garrett.desktop "share/applications/$id.desktop"
 sed -i "s/^Icon=.*/Icon=$id/" "share/applications/$id.desktop"
+# Flatpak builds its software center index from the composed per-app catalog.
+install -Dm644 "$here/$id.metainfo.xml" "share/metainfo/$id.metainfo.xml"
+appstreamcli validate --no-net "share/metainfo/$id.metainfo.xml"
+appstreamcli compose --no-net --prefix=/ --origin="$id" --result-root="$PWD" \
+  --data-dir="$PWD/share/app-info/xmls" --icons-dir="$PWD/share/app-info/icons/flatpak" \
+  --components="$id" "$PWD"
+gzip -dc "share/app-info/xmls/$id.xml.gz" | grep -F "<id>$id</id>"
+test -s "share/app-info/icons/flatpak/64x64/$id.png"
 # Use the private data location supplied by Flatpak across version updates.
 cat >bin/agent-garrett <<'APP'
 #!/bin/sh

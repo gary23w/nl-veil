@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.gary23w.AgentGarrett</id>
+  <name>Agent Garrett</name>
+  <summary>Chat with an AI assistant and schedule tasks</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="ca.garrettstimpson">
+    <name>Garrett Stimpson</name>
+  </developer>
+  <!-- AppStream 0.15 reads only the legacy developer field. -->
+  <developer_name>Garrett Stimpson</developer_name>
+  <description>
+    <p>Use Agent Garrett to chat, schedule recurring work and run tools in your desktop session. Hosted AI requires an internet connection, an Agent Garrett account and an active plan.</p>
+    <p>This Flatpak keeps its own profile and limits which files and tools the assistant can access. If you installed Garrett with another package manager, your existing history stays in that installation.</p>
+  </description>
+  <launchable type="desktop-id">io.github.gary23w.AgentGarrett.desktop</launchable>
+  <url type="homepage">https://agent.garrettstimpson.ca/</url>
+  <url type="help">https://gary23w.github.io/agent-garrett/#linux</url>
+  <url type="bugtracker">https://github.com/gary23w/agent-garrett/issues</url>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>chat</keyword>
+    <keyword>AI</keyword>
+    <keyword>assistant</keyword>
+    <keyword>automation</keyword>
+    <keyword>nl-veil</keyword>
+  </keywords>
+  <releases>
+    <release version="1.1.51" date="2026-12-11">
+      <url>https://github.com/gary23w/agent-garrett/releases/tag/v1.1.51</url>
+    </release>
+  </releases>
+</component>

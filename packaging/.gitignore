@@ -11,6 +11,7 @@ dist/*
 !dist/*.rb
 !dist/*.nix
 !dist/*.yml
+!dist/*.metainfo.xml
 !dist/*.txt
 !dist/templates/
 !dist/tests/

@@ -18,13 +18,13 @@ jobs:
         os: [ubuntu-22.04, ubuntu-22.04-arm]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y flatpak dbus-x11
+          sudo apt-get install -y flatpak dbus-x11 appstream appstream-compose
       - name: Build a standalone bundle
         if: ${{ !inputs.published }}
         run: bash packaging/dist/flatpak.sh
@@ -32,7 +32,7 @@ jobs:
         env:
           PUBLISHED: ${{ inputs.published }}
         run: dbus-run-session -- bash packaging/dist/test-flatpak.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !inputs.published }}
         with:
           name: flatpak-${{ matrix.os }}
